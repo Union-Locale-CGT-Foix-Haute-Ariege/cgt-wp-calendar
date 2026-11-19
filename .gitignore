@@ -1,0 +1,27 @@
+# Système
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
+# Éditeurs & IDE
+.vscode/
+.idea/
+*.sublime-workspace
+*.sublime-project
+*.swp
+*.swo
+*~
+
+# Logs & temporaires
+*.log
+*.tmp
+*.bak
+*.zip
+.env
+.env.local
+
+# Dépendances locales éventuelles (non requises par l'extension)
+node_modules/
+vendor/
+composer.phar

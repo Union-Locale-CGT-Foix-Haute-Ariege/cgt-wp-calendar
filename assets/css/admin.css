@@ -1,0 +1,360 @@
+/**
+ * Styles Administration WordPress — Extension cgt-wp-calendar
+ * Chargé uniquement sur les écrans cgt_event et pages du plugin.
+ */
+
+.cgt-cal-admin-pill {
+	display: inline-block;
+	padding: 2px 9px;
+	border-radius: 999px;
+	font-size: 11.5px;
+	font-weight: 700;
+	line-height: 1.5;
+	white-space: nowrap;
+}
+
+.cgt-cal-admin-pill--dark {
+	background: #1c1e21;
+	color: #ffffff;
+}
+
+.cgt-cal-admin-pill--light {
+	background: #f1f5f9;
+	color: #1e293b;
+	border: 1px solid #cbd5e1;
+}
+
+.cgt-cal-muted {
+	color: #64748b;
+	font-size: 12px;
+}
+
+.cgt-cal-state {
+	display: inline-block;
+	margin-left: 4px;
+	padding: 1px 7px;
+	border-radius: 4px;
+	font-size: 11px;
+	font-weight: 700;
+}
+
+.cgt-cal-state--upcoming {
+	background: #ecfdf5;
+	color: #047857;
+}
+
+.cgt-cal-state--live {
+	background: #fef2f2;
+	color: #d20012;
+}
+
+.cgt-cal-state--past {
+	background: #f1f5f9;
+	color: #475569;
+}
+
+.cgt-cal-state--postponed {
+	background: #fffbeb;
+	color: #b45309;
+}
+
+.cgt-cal-state--cancelled {
+	background: #1e293b;
+	color: #ffffff;
+}
+
+.cgt-cal-info-tag {
+	display: inline-block;
+	margin-bottom: 3px;
+	font-size: 12px;
+	color: #1e293b;
+}
+
+.cgt-cal-info-tag--link {
+	font-weight: 600;
+	text-decoration: none;
+	color: #d20012;
+}
+
+/* Métabox unifiée */
+.cgt-cal-metabox {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	padding-top: 4px;
+}
+
+.cgt-cal-mb-section {
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-left: 4px solid #d20012;
+	border-radius: 8px;
+	padding: 14px 16px;
+}
+
+.cgt-cal-mb-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.cgt-cal-mb-title {
+	margin: 0 0 12px;
+	font-size: 14px;
+	font-weight: 700;
+	color: #1c1e21;
+}
+
+.cgt-cal-mb-section-head .cgt-cal-mb-title {
+	margin-bottom: 0;
+}
+
+.cgt-cal-mb-grid {
+	display: grid;
+	gap: 14px;
+}
+
+.cgt-cal-mb-grid--two {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cgt-cal-mb-grid--three {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cgt-cal-mb-grid--dates {
+	grid-template-columns: 1fr 1fr auto;
+	align-items: end;
+}
+
+.cgt-cal-mb-field {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.cgt-cal-mb-field > label,
+.cgt-cal-mb-label {
+	font-weight: 600;
+	font-size: 12.5px;
+	color: #1e293b;
+}
+
+.cgt-cal-mb-field input[type="text"],
+.cgt-cal-mb-field input[type="url"],
+.cgt-cal-mb-field input[type="email"],
+.cgt-cal-mb-field input[type="number"],
+.cgt-cal-mb-field input[type="datetime-local"],
+.cgt-cal-mb-field select {
+	width: 100%;
+	max-width: 100%;
+}
+
+.cgt-cal-mb-datetime {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+
+.cgt-cal-mb-datetime input[type="date"] {
+	flex: 1;
+}
+
+.cgt-cal-checkbox-label,
+.cgt-cal-switch-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.cgt-cal-radio-cards {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.cgt-cal-radio-card {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 8px 10px;
+	background: #ffffff;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+.cgt-cal-radio-card span {
+	display: flex;
+	flex-direction: column;
+	font-size: 12.5px;
+}
+
+.cgt-cal-radio-card small {
+	color: #64748b;
+	font-size: 11px;
+}
+
+.cgt-cal-presets-bar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin-bottom: 12px;
+}
+
+.cgt-cal-presets-label {
+	font-size: 12px;
+	font-weight: 600;
+	color: #475569;
+}
+
+.cgt-cal-mb-collapsible {
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px solid #e2e8f0;
+}
+
+.cgt-cal-mb-inline-radios {
+	display: flex;
+	gap: 18px;
+	flex-wrap: wrap;
+	font-weight: 600;
+	font-size: 12.5px;
+}
+
+.cgt-cal-media-picker {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.cgt-cal-file-badge {
+	padding: 4px 10px;
+	background: #ffffff;
+	border: 1px solid #cbd5e1;
+	border-radius: 4px;
+	font-size: 12px;
+}
+
+.cgt-cal-reg-summary-bar {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 8px 12px;
+	background: #ffffff;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+}
+
+.cgt-cal-push-preview {
+	background: #1c1e21;
+	color: #ffffff;
+	border-radius: 10px;
+	padding: 10px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.cgt-cal-push-preview__kicker {
+	font-size: 11px;
+	color: #cbd5e1;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.cgt-cal-push-preview__title {
+	font-size: 13.5px;
+}
+
+.cgt-cal-push-preview__body {
+	font-size: 12px;
+	color: #e2e8f0;
+}
+
+.cgt-cal-push-sent-info {
+	margin: 0 0 8px;
+	font-weight: 600;
+	color: #047857;
+}
+
+/* Sous-pages admin */
+.cgt-cal-admin-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin: 16px 0;
+	padding: 12px 14px;
+	background: #ffffff;
+	border: 1px solid #ccd0d4;
+	border-radius: 6px;
+}
+
+.cgt-cal-admin-inline-form {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.cgt-cal-kpi-grid {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 16px;
+	margin: 16px 0 20px;
+}
+
+.cgt-cal-kpi-card,
+.cgt-cal-admin-card {
+	background: #ffffff;
+	border: 1px solid #ccd0d4;
+	border-left: 4px solid #d20012;
+	border-radius: 6px;
+	padding: 14px 16px;
+}
+
+.cgt-cal-admin-card {
+	margin-bottom: 20px;
+}
+
+.cgt-cal-kpi-label {
+	display: block;
+	font-size: 12px;
+	font-weight: 700;
+	text-transform: uppercase;
+	color: #475569;
+	margin-bottom: 6px;
+}
+
+.cgt-cal-kpi-value {
+	display: block;
+	font-size: 28px;
+	line-height: 1.1;
+	color: #1c1e21;
+	margin-bottom: 4px;
+}
+
+.cgt-cal-kpi-lines {
+	margin: 0;
+	line-height: 1.7;
+	word-break: break-all;
+}
+
+@media (max-width: 960px) {
+	.cgt-cal-mb-grid--two,
+	.cgt-cal-mb-grid--three,
+	.cgt-cal-mb-grid--dates,
+	.cgt-cal-kpi-grid,
+	.cgt-cal-radio-cards {
+		grid-template-columns: 1fr;
+	}
+}
