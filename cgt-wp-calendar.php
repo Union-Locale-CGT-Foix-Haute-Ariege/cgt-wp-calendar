@@ -3,7 +3,7 @@
  * Plugin Name:       CGT Foix Haute-Ariège — Calendrier Militant
  * Plugin URI:        https://git.cgt-fha.fr/Union_Locale_CGT_Foix_Haute-Ariege/cgt-wp-calendar
  * Description:       Calendrier militant rapide et souverain pour l'Union Locale CGT Foix Haute-Ariège : vue en colonnes par mois, vignette détaillée, inscriptions, export .ics, API REST mobile et notifications Push.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 6.4
  * Tested up to:      6.9
  * Requires PHP:      8.0
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CGT_CAL_VERSION', '1.0.0' );
+define( 'CGT_CAL_VERSION', '1.0.1' );
 define( 'CGT_CAL_DB_VERSION', '1.0.0' );
 define( 'CGT_CAL_FILE', __FILE__ );
 define( 'CGT_CAL_PATH', plugin_dir_path( __FILE__ ) );

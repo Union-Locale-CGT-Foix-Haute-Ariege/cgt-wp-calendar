@@ -306,7 +306,9 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 			'type'         => array(
 				'type'              => 'string',
 				'default'           => '',
-				'sanitize_callback' => 'sanitize_title',
+				'sanitize_callback' => static function ( $value ): string {
+					return is_scalar( $value ) ? sanitize_title( (string) $value ) : '';
+				},
 				'validate_callback' => 'rest_validate_request_arg',
 			),
 			'audience'     => array(

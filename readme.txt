@@ -4,7 +4,7 @@ Tags: calendar, events, rest-api, push-notifications, union
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.0
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,6 +40,10 @@ Cette extension fonctionne de manière autonome sans traceur ni CDN tiers. Selon
 3. **Protection anti-spam des formulaires :** les soumissions d'inscription et d'enregistrement de jeton utilisent un hachage cryptographique temporaire (salé par `wp_salt('auth')`) en transient mémoire ; aucune adresse IP en clair n'est stockée en base de données.
 
 == Changelog ==
+
+= 1.0.1 =
+* Correction d'une erreur fatale HTTP 500 sur `GET /wp-json/cgt-calendar/v1/events` due au passage des 3 arguments REST de WordPress à `sanitize_title()` pour le paramètre `type`.
+* Correction de l'ordre des paramètres préparés SQL (`$join_params` avant `$where_params`) dans `CGT_Cal_Event_Service::query_events()` lors du filtrage par `type`.
 
 = 1.0.0 =
 * Version initiale complète : CPT `cgt_event`, table indexée SQL, vue colonnes par mois, vignette modale et unitaire, inscriptions hybrides + export CSV, flux `.ics`, API REST mobile `/cgt-calendar/v1`, connecteurs Push FCM v1 & Webhook HMAC, mise à jour Gitea 1-clic.

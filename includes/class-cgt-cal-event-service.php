@@ -168,66 +168,68 @@ class CGT_Cal_Event_Service {
 			}
 		}
 
-		$t_index = CGT_Cal_Activator::table_index();
-		$joins   = array();
-		$where   = array( "i.post_status = 'publish'" );
-		$params  = array();
+		$t_index      = CGT_Cal_Activator::table_index();
+		$joins        = array();
+		$where        = array( "i.post_status = 'publish'" );
+		$join_params  = array();
+		$where_params = array();
 
 		$from_utc = '' !== (string) $args['from'] ? self::parse_input_to_utc( (string) $args['from'], false ) : null;
 		$to_utc   = '' !== (string) $args['to'] ? self::parse_input_to_utc( (string) $args['to'], true ) : null;
 
 		if ( null !== $from_utc ) {
-			$where[]  = 'i.end_utc >= %s';
-			$params[] = $from_utc;
+			$where[]        = 'i.end_utc >= %s';
+			$where_params[] = $from_utc;
 		} elseif ( empty( $args['include_past'] ) && '' === $updated_since ) {
-			$where[]  = 'i.end_utc >= %s';
-			$params[] = gmdate( 'Y-m-d H:i:s' );
+			$where[]        = 'i.end_utc >= %s';
+			$where_params[] = gmdate( 'Y-m-d H:i:s' );
 		}
 
 		if ( null !== $to_utc ) {
-			$where[]  = 'i.start_utc <= %s';
-			$params[] = $to_utc;
+			$where[]        = 'i.start_utc <= %s';
+			$where_params[] = $to_utc;
 		}
 
 		$audience = sanitize_key( (string) $args['audience'] );
 		if ( in_array( $audience, array( 'public', 'syndique' ), true ) ) {
-			$where[]  = 'i.audience = %s';
-			$params[] = $audience;
+			$where[]        = 'i.audience = %s';
+			$where_params[] = $audience;
 		}
 
 		$status = sanitize_key( (string) $args['status'] );
 		if ( in_array( $status, array( 'scheduled', 'postponed', 'cancelled' ), true ) ) {
-			$where[]  = 'i.event_status = %s';
-			$params[] = $status;
+			$where[]        = 'i.event_status = %s';
+			$where_params[] = $status;
 		}
 
 		if ( '' !== $updated_since ) {
 			$since_utc = self::parse_input_to_utc( $updated_since, false );
 			if ( null !== $since_utc ) {
-				$where[]  = 'i.updated_utc >= %s';
-				$params[] = $since_utc;
+				$where[]        = 'i.updated_utc >= %s';
+				$where_params[] = $since_utc;
 			}
 		}
 
 		$type_slug = sanitize_title( (string) $args['type'] );
 		if ( '' !== $type_slug ) {
-			$joins[]  = "INNER JOIN {$wpdb->term_relationships} tr ON tr.object_id = i.post_id";
-			$joins[]  = "INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id AND tt.taxonomy = %s";
-			$joins[]  = "INNER JOIN {$wpdb->terms} t ON t.term_id = tt.term_id";
-			$params[] = CGT_Cal_Post_Type::TAXONOMY;
-			$where[]  = 't.slug = %s';
-			$params[] = $type_slug;
+			$joins[]        = "INNER JOIN {$wpdb->term_relationships} tr ON tr.object_id = i.post_id";
+			$joins[]        = "INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id AND tt.taxonomy = %s";
+			$joins[]        = "INNER JOIN {$wpdb->terms} t ON t.term_id = tt.term_id";
+			$join_params[]  = CGT_Cal_Post_Type::TAXONOMY;
+			$where[]        = 't.slug = %s';
+			$where_params[] = $type_slug;
 		}
 
 		if ( '' !== $search ) {
-			$joins[]  = "INNER JOIN {$wpdb->posts} p ON p.ID = i.post_id";
-			$like     = '%' . $wpdb->esc_like( $search ) . '%';
-			$where[]  = '(p.post_title LIKE %s OR p.post_content LIKE %s OR p.post_excerpt LIKE %s)';
-			$params[] = $like;
-			$params[] = $like;
-			$params[] = $like;
+			$joins[]        = "INNER JOIN {$wpdb->posts} p ON p.ID = i.post_id";
+			$like           = '%' . $wpdb->esc_like( $search ) . '%';
+			$where[]        = '(p.post_title LIKE %s OR p.post_content LIKE %s OR p.post_excerpt LIKE %s)';
+			$where_params[] = $like;
+			$where_params[] = $like;
+			$where_params[] = $like;
 		}
 
+		$params    = array_merge( $join_params, $where_params );
 		$join_sql  = ! empty( $joins ) ? implode( ' ', $joins ) : '';
 		$where_sql = implode( ' AND ', $where );
 
