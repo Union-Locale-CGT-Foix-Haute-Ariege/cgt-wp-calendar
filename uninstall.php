@@ -9,6 +9,8 @@
  * @package CGT_WP_Calendar
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
@@ -20,6 +22,13 @@ wp_clear_scheduled_hook( 'cgt_cal_dispatch_push_job' );
 
 delete_transient( 'cgt_cal_gitea_remote_version' );
 delete_transient( 'cgt_cal_gitea_remote_error' );
+delete_site_transient( 'cgt_cal_gitea_remote_version' );
+delete_site_transient( 'cgt_cal_gitea_remote_error' );
+delete_option( 'cgt_cal_gitea_last_check' );
+
+delete_transient( 'cgt_cal_github_release' );
+delete_transient( 'cgt_cal_github_release_error' );
+delete_option( 'cgt_cal_github_last_check' );
 delete_transient( 'cgt_cal_fcm_oauth_token' );
 
 if ( ! $cgt_cal_purge ) {

@@ -19,7 +19,7 @@
       "step": "installPlugin",
       "pluginData": {
         "resource": "url",
-        "url": "https://git.cgt-fha.fr/Union_Locale_CGT_Foix_Haute-Ariege/cgt-wp-calendar/archive/main.zip"
+        "url": "https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar/releases/latest/download/cgt-wp-calendar.zip"
       },
       "options": {
         "activate": true

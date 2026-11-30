@@ -5,6 +5,8 @@
  * @package CGT_WP_Calendar
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -70,7 +72,7 @@ class CGT_Cal_Activator {
 	}
 
 	/**
-	 * Vérifie si une mise à jour du schéma SQL est nécessaire après mise à jour Gitea.
+	 * Vérifie si une mise à jour du schéma SQL est nécessaire après mise à jour de l'extension.
 	 */
 	public static function maybe_upgrade(): void {
 		$stored_version = (string) get_option( 'cgt_cal_db_version', '' );

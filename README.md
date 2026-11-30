@@ -2,7 +2,7 @@
 
 Extension calendrier sur mesure, rapide et souveraine conçue pour le site officiel de l'**Union Locale CGT Foix Haute-Ariège** (`https://cgt-fha.fr/`), en remplacement de *The Events Calendar*.
 
-Elle est pensée pour offrir une lecture fluide aux salarié·e·s et syndiqué·e·s sur le site web, une saisie en moins de 30 secondes dans l'administration WordPress, une mise à jour en un clic depuis Gitea (`Commit > Gitea > WordPress`) et une API REST prête pour la future application mobile **Android / Kotlin Multiplatform (KMP)**.
+Elle est pensée pour offrir une lecture fluide aux salarié·e·s et syndiqué·e·s sur le site web, une saisie en moins de 30 secondes dans l'administration WordPress, une mise à jour en un clic depuis **GitHub Releases** et une API REST prête pour la future application mobile **Android / Kotlin Multiplatform (KMP)**.
 
 ---
 
@@ -21,9 +21,9 @@ Elle est pensée pour offrir une lecture fluide aux salarié·e·s et syndiqué�
 
 ## Installation
 
-1. Téléchargez l'archive depuis le dépôt Gitea (`https://git.cgt-fha.fr/Union_Locale_CGT_Foix_Haute-Ariege/cgt-wp-calendar/archive/main.zip`) ou clonez le dépôt dans `wp-content/plugins/` :
+1. Téléchargez la dernière archive prête à l'emploi depuis **GitHub Releases** (`https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar/releases/latest/download/cgt-wp-calendar.zip`) ou clonez le dépôt dans `wp-content/plugins/` :
    ```bash
-   git clone https://git.cgt-fha.fr/Union_Locale_CGT_Foix_Haute-Ariege/cgt-wp-calendar.git cgt-wp-calendar
+   git clone https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar.git cgt-wp-calendar
    ```
 2. Dans l'administration WordPress, rendez-vous dans **Extensions > Extensions installées** et activez **CGT Foix Haute-Ariège — Calendrier Militant**.
 3. À l'activation, l'extension crée automatiquement :
@@ -48,28 +48,32 @@ L'extension se branche nativement sur les hooks prévus dans `cgt-wp-theme` :
 
 ---
 
-## Mise à jour en un clic depuis WordPress (`Commit > Gitea > WordPress`)
+## Mise à jour en un clic depuis WordPress (GitHub Releases)
 
-Le module `includes/class-cgt-cal-gitea-updater.php` fonctionne selon la même mécanique que `cgt-wp-theme` sans jeton API :
+Le module `includes/class-cgt-cal-github-updater.php` fonctionne sans jeton API via l'API publique **GitHub Releases** :
 
-1. **Détection automatique :** WordPress vérifie périodiquement (ou immédiatement via **Tableau de bord > Mises à jour > Vérifier à nouveau**) la ligne `Version:` du fichier `cgt-wp-calendar.php` sur la branche `main` de Gitea.
-2. **Installation transparente :** l'archive `/archive/main.zip` est téléchargée et automatiquement renommée vers le dossier actif de l'extension (`cgt-wp-calendar`).
+1. **Détection automatique :** WordPress vérifie périodiquement (cache transient de 6 heures, ou immédiatement via **Calendrier > Réglages > Maintenance & GitHub**, le lien **Vérifier les mises à jour** dans **Extensions**, ou **Tableau de bord > Mises à jour > Vérifier à nouveau**) la dernière Release publiée sur `https://api.github.com/repos/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar/releases/latest`.
+2. **Installation transparente :** l'asset `cgt-wp-calendar.zip` attaché à la Release est téléchargé en priorité (avec dossier racine `cgt-wp-calendar/` et filet de sécurité `upgrader_source_selection`), et les notes de version de la Release s'affichent dans la modale « Voir les détails » de WordPress.
 3. **Préservation stricte des données :** aucune mise à jour n'écrase vos évènements, inscriptions, abonnés Push ou réglages (`wp_options`).
 
-### Publier une nouvelle version sur Gitea
+### Publier une nouvelle version sur GitHub Releases
 
 1. Modifiez le code de l'extension et testez vos changements.
 2. Incrémentez le numéro de version dans :
    - l'en-tête `Version:` de `cgt-wp-calendar.php` ;
    - la constante `CGT_CAL_VERSION` dans `cgt-wp-calendar.php` (et `CGT_CAL_DB_VERSION` uniquement si le schéma SQL évolue) ;
-   - la ligne `Stable tag:` de `readme.txt`.
-3. Poussez sur la branche `main` :
+   - la ligne `Stable tag:` et le journal `== Changelog ==` de `readme.txt`.
+3. Poussez votre commit sur `main` :
    ```bash
    git add .
    git commit -m "Release vX.Y.Z : description de la mise à jour"
-   git push origin main
+   git push github main
    ```
-4. Dans WordPress (**Tableau de bord > Mises à jour** ou **Extensions**), cliquez sur **Mettre à jour**.
+4. Générez l'archive propre `dist/cgt-wp-calendar.zip` (chemins POSIX `/`, dossier parent `cgt-wp-calendar/`, sans `.git/`, `docs/`, `AGENTS.md`, `dist/`) puis publiez la Release GitHub :
+   ```bash
+   gh release create vX.Y.Z dist/cgt-wp-calendar.zip --repo Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar --title "vX.Y.Z — Titre" --notes "Notes de version"
+   ```
+5. Dans WordPress (**Calendrier > Réglages > Maintenance & GitHub**, **Extensions** ou **Tableau de bord > Mises à jour**), cliquez sur **Mettre à jour**.
 
 ---
 

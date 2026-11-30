@@ -4,7 +4,7 @@ Tags: calendar, events, rest-api, push-notifications, union
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.0
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,7 +21,7 @@ Principales fonctionnalités :
 * Inscriptions hybrides au choix : mini-formulaire intégré (export CSV UTF-8, contrôle de places, anti-doublon) ou lien externe (`cgt-wp-forms`, `mailto:`, etc.).
 * Administration épurée avec duplication d'évènement en 1 clic et lieux favoris pré-enregistrés.
 * API REST dédiée (`/wp-json/cgt-calendar/v1/`) avec synchronisation différentielle hors-ligne et notifications Push asynchrones (`WP-Cron`).
-* Mises à jour en un clic depuis le dépôt public Gitea sans perte de données.
+* Mises à jour en un clic depuis GitHub Releases sans perte de données.
 
 == Installation ==
 
@@ -33,7 +33,7 @@ Principales fonctionnalités :
 
 Cette extension fonctionne de manière autonome sans traceur ni CDN tiers. Selon la configuration choisie par l'administrateur :
 
-1. **Mises à jour depuis Gitea (`git.cgt-fha.fr`) :** l'extension interroge périodiquement `https://git.cgt-fha.fr/Union_Locale_CGT_Foix_Haute-Ariege/cgt-wp-calendar/raw/branch/main/cgt-wp-calendar.php` afin de détecter les nouvelles versions publiées par l'Union Locale. Aucune donnée personnelle n'est transmise.
+1. **Mises à jour depuis GitHub Releases (`github.com`) :** l'extension interroge périodiquement `https://api.github.com/repos/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar/releases/latest` afin de détecter les nouvelles versions publiées par l'Union Locale. Aucune donnée personnelle n'est transmise.
 2. **Notifications Push mobiles (optionnelles, désactivées par défaut) :**
    * Si le connecteur **Firebase Cloud Messaging (FCM HTTP v1)** est explicitement activé, l'extension s'authentifie auprès de `https://oauth2.googleapis.com/token` et transmet les notifications via `https://fcm.googleapis.com/v1/` aux jetons d'appareils volontairement enregistrés depuis l'application mobile.
    * Si le connecteur **Webhook JSON signé** est activé, les notifications sont transmises uniquement à l'URL souveraine configurée par l'administrateur.
@@ -41,9 +41,12 @@ Cette extension fonctionne de manière autonome sans traceur ni CDN tiers. Selon
 
 == Changelog ==
 
+= 1.0.2 =
+* Migration du dépôt officiel et du système de mise à jour automatique en un clic vers GitHub Releases (`Update URI`, priorité à l'asset `cgt-wp-calendar.zip`, notes de version dans la modale WordPress, vérification manuelle directe dans l'administration et gestion du rate-limit API).
+
 = 1.0.1 =
 * Correction d'une erreur fatale HTTP 500 sur `GET /wp-json/cgt-calendar/v1/events` due au passage des 3 arguments REST de WordPress à `sanitize_title()` pour le paramètre `type`.
 * Correction de l'ordre des paramètres préparés SQL (`$join_params` avant `$where_params`) dans `CGT_Cal_Event_Service::query_events()` lors du filtrage par `type`.
 
 = 1.0.0 =
-* Version initiale complète : CPT `cgt_event`, table indexée SQL, vue colonnes par mois, vignette modale et unitaire, inscriptions hybrides + export CSV, flux `.ics`, API REST mobile `/cgt-calendar/v1`, connecteurs Push FCM v1 & Webhook HMAC, mise à jour Gitea 1-clic.
+* Version initiale complète : CPT `cgt_event`, table indexée SQL, vue colonnes par mois, vignette modale et unitaire, inscriptions hybrides + export CSV, flux `.ics`, API REST mobile `/cgt-calendar/v1`, connecteurs Push FCM v1 & Webhook HMAC, mise à jour automatique 1-clic.

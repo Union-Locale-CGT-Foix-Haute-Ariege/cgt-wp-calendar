@@ -8,6 +8,8 @@
  * @package CGT_WP_Calendar
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -177,7 +179,7 @@ class CGT_Cal_Admin_Pages {
 		$fcm_ready   = CGT_Cal_Push_FCM::is_configured();
 		$wh_ready    = CGT_Cal_Push_Webhook::is_configured();
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$test_status = isset( $_GET['cgt_push_status'] ) ? sanitize_text_field( wp_unslash( $_GET['cgt_push_status'] ) ) : '';
+		$test_status = ( isset( $_GET['cgt_push_status'] ) && is_string( $_GET['cgt_push_status'] ) ) ? sanitize_text_field( wp_unslash( $_GET['cgt_push_status'] ) ) : '';
 		?>
 		<div class="wrap cgt-cal-admin-wrap">
 			<h1><?php esc_html_e( 'Application Mobile & Notifications Push', 'cgt-wp-calendar' ); ?></h1>
@@ -286,7 +288,7 @@ class CGT_Cal_Admin_Pages {
 		$secrets = CGT_Cal_Settings::get_secrets();
 		$pages   = get_pages( array( 'post_status' => array( 'publish', 'draft', 'private' ) ) );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$active_tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'display';
+		$active_tab = ( isset( $_GET['tab'] ) && is_string( $_GET['tab'] ) ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'display';
 		if ( ! in_array( $active_tab, array( 'display', 'locations', 'mobile', 'push', 'maintenance' ), true ) ) {
 			$active_tab = 'display';
 		}
@@ -295,6 +297,9 @@ class CGT_Cal_Admin_Pages {
 		$saved = ! empty( $_GET['updated'] );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$rebuilt = isset( $_GET['rebuilt'] ) ? absint( wp_unslash( $_GET['rebuilt'] ) ) : -1;
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$update_checked = ! empty( $_GET['cgt_cal_update_checked'] );
+		$update_status  = CGT_Cal_GitHub_Updater::get_status();
 		?>
 		<div class="wrap cgt-cal-admin-wrap cgt-admin-wrap">
 			<h1><?php esc_html_e( 'Réglages — Calendrier Militant CGT FHA', 'cgt-wp-calendar' ); ?></h1>
@@ -305,13 +310,56 @@ class CGT_Cal_Admin_Pages {
 			<?php if ( $rebuilt >= 0 ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php printf( esc_html__( 'Index SQL reconstruit (%d évènement(s) synchronisé(s)).', 'cgt-wp-calendar' ), $rebuilt ); ?></p></div>
 			<?php endif; ?>
+			<?php if ( $update_checked ) : ?>
+				<?php if ( '' !== (string) $update_status['error'] ) : ?>
+					<div class="notice notice-warning is-dismissible">
+						<p>
+							<strong><?php esc_html_e( 'Vérification GitHub Releases :', 'cgt-wp-calendar' ); ?></strong>
+							<?php echo esc_html( (string) $update_status['error'] ); ?>
+							(<?php esc_html_e( 'Version installée :', 'cgt-wp-calendar' ); ?> <code><?php echo esc_html( (string) $update_status['installed_version'] ); ?></code>)
+						</p>
+					</div>
+				<?php elseif ( ! empty( $update_status['has_update'] ) ) : ?>
+					<div class="notice notice-info is-dismissible">
+						<p>
+							<strong><?php esc_html_e( 'Mise à jour disponible sur GitHub Releases :', 'cgt-wp-calendar' ); ?></strong>
+							<code><?php echo esc_html( (string) $update_status['remote_version'] ); ?></code>
+							(<?php esc_html_e( 'installée :', 'cgt-wp-calendar' ); ?> <code><?php echo esc_html( (string) $update_status['installed_version'] ); ?></code>).
+							<?php if ( current_user_can( 'update_plugins' ) ) : ?>
+								<a href="<?php echo esc_url( (string) $update_status['upgrade_url'] ); ?>" class="button button-primary" style="margin-left:8px;">
+									<?php
+									printf(
+										/* translators: %s: remote version */
+										esc_html__( 'Mettre à jour vers %s maintenant', 'cgt-wp-calendar' ),
+										esc_html( (string) $update_status['remote_version'] )
+									);
+									?>
+								</a>
+							<?php endif; ?>
+						</p>
+					</div>
+				<?php else : ?>
+					<div class="notice notice-success is-dismissible">
+						<p>
+							<?php
+							printf(
+								/* translators: %1$s: installed version, %2$s: remote version */
+								wp_kses_post( __( 'Votre extension est à jour (version installée : <code>%1$s</code> — dernière Release GitHub : <code>%2$s</code>).', 'cgt-wp-calendar' ) ),
+								esc_html( (string) $update_status['installed_version'] ),
+								esc_html( '' !== (string) $update_status['remote_version'] ? (string) $update_status['remote_version'] : (string) $update_status['installed_version'] )
+							);
+							?>
+						</p>
+					</div>
+				<?php endif; ?>
+			<?php endif; ?>
 
 			<h2 class="nav-tab-wrapper" role="tablist">
 				<a href="#tab-display" class="nav-tab <?php echo 'display' === $active_tab ? 'nav-tab-active' : ''; ?>" data-cgt-cal-tab="display" role="tab"><?php esc_html_e( 'Affichage & Accueil', 'cgt-wp-calendar' ); ?></a>
 				<a href="#tab-locations" class="nav-tab <?php echo 'locations' === $active_tab ? 'nav-tab-active' : ''; ?>" data-cgt-cal-tab="locations" role="tab"><?php esc_html_e( 'Lieux favoris', 'cgt-wp-calendar' ); ?></a>
 				<a href="#tab-mobile" class="nav-tab <?php echo 'mobile' === $active_tab ? 'nav-tab-active' : ''; ?>" data-cgt-cal-tab="mobile" role="tab"><?php esc_html_e( 'API Mobile', 'cgt-wp-calendar' ); ?></a>
 				<a href="#tab-push" class="nav-tab <?php echo 'push' === $active_tab ? 'nav-tab-active' : ''; ?>" data-cgt-cal-tab="push" role="tab"><?php esc_html_e( 'Notifications Push', 'cgt-wp-calendar' ); ?></a>
-				<a href="#tab-maintenance" class="nav-tab <?php echo 'maintenance' === $active_tab ? 'nav-tab-active' : ''; ?>" data-cgt-cal-tab="maintenance" role="tab"><?php esc_html_e( 'Maintenance & Gitea', 'cgt-wp-calendar' ); ?></a>
+				<a href="#tab-maintenance" class="nav-tab <?php echo 'maintenance' === $active_tab ? 'nav-tab-active' : ''; ?>" data-cgt-cal-tab="maintenance" role="tab"><?php esc_html_e( 'Maintenance & GitHub', 'cgt-wp-calendar' ); ?></a>
 			</h2>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -493,25 +541,73 @@ class CGT_Cal_Admin_Pages {
 					</table>
 				</div>
 
-				<!-- ONGLET 5 : MAINTENANCE & GITEA -->
+				<!-- ONGLET 5 : MAINTENANCE & GITHUB RELEASES -->
 				<div class="cgt-cal-tab-panel" data-cgt-cal-panel="maintenance" <?php echo 'maintenance' === $active_tab ? '' : 'hidden'; ?>>
 					<table class="form-table">
 						<tr>
-							<th scope="row"><?php esc_html_e( 'Version & Mises à jour Gitea', 'cgt-wp-calendar' ); ?></th>
+							<th scope="row"><?php esc_html_e( 'Version & Mises à jour (GitHub Releases)', 'cgt-wp-calendar' ); ?></th>
 							<td>
 								<p>
 									<?php
 									printf(
 										/* translators: %1$s: version, %2$s: repo url */
-										wp_kses_post( __( 'Version installée : <strong>%1$s</strong> — Dépôt : <a href="%2$s" target="_blank" rel="noopener noreferrer">%2$s</a>', 'cgt-wp-calendar' ) ),
-										esc_html( CGT_CAL_VERSION ),
-										esc_url( CGT_Cal_Gitea_Updater::REPO_URL )
+										wp_kses_post( __( 'Version installée : <strong>%1$s</strong> — Dépôt officiel : <a href="%2$s" target="_blank" rel="noopener noreferrer">%2$s</a>', 'cgt-wp-calendar' ) ),
+										esc_html( (string) $update_status['installed_version'] ),
+										esc_url( (string) $update_status['repo_url'] )
 									);
 									?>
 								</p>
 								<p>
+									<?php esc_html_e( 'Dernière Release GitHub détectée :', 'cgt-wp-calendar' ); ?>
+									<?php if ( '' !== (string) $update_status['remote_version'] ) : ?>
+										<a href="<?php echo esc_url( (string) $update_status['release_url'] ); ?>" target="_blank" rel="noopener noreferrer">
+											<strong><?php echo esc_html( '' !== (string) $update_status['tag_name'] ? (string) $update_status['tag_name'] : 'v' . (string) $update_status['remote_version'] ); ?></strong>
+										</a>
+										<?php if ( ! empty( $update_status['has_update'] ) ) : ?>
+											<span class="cgt-cal-state cgt-cal-state--live"><?php esc_html_e( 'Mise à jour disponible', 'cgt-wp-calendar' ); ?></span>
+										<?php else : ?>
+											<span class="cgt-cal-state cgt-cal-state--upcoming"><?php esc_html_e( 'À jour', 'cgt-wp-calendar' ); ?></span>
+										<?php endif; ?>
+									<?php else : ?>
+										<span class="cgt-cal-muted"><?php esc_html_e( 'Non encore vérifiée', 'cgt-wp-calendar' ); ?></span>
+									<?php endif; ?>
+									<?php if ( (int) $update_status['checked_at'] > 0 ) : ?>
+										<br>
+										<span class="cgt-cal-muted">
+											<?php
+											printf(
+												/* translators: %s: formatted check datetime */
+												esc_html__( 'Dernière vérification : %s', 'cgt-wp-calendar' ),
+												esc_html( wp_date( 'd/m/Y à H:i', (int) $update_status['checked_at'] ) )
+											);
+											?>
+										</span>
+									<?php endif; ?>
+								</p>
+								<?php if ( '' !== (string) $update_status['error'] ) : ?>
+									<p style="color:#b91c1c;font-weight:600;">
+										⚠ <?php echo esc_html( (string) $update_status['error'] ); ?>
+									</p>
+								<?php endif; ?>
+								<p style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+									<?php if ( current_user_can( 'update_plugins' ) ) : ?>
+										<a href="<?php echo esc_url( (string) $update_status['check_settings_url'] ); ?>" class="button button-secondary">
+											🔄 <?php esc_html_e( 'Vérifier les mises à jour sur GitHub maintenant', 'cgt-wp-calendar' ); ?>
+										</a>
+										<?php if ( ! empty( $update_status['has_update'] ) ) : ?>
+											<a href="<?php echo esc_url( (string) $update_status['upgrade_url'] ); ?>" class="button button-primary">
+												⬆ <?php
+												printf(
+													/* translators: %s: remote version */
+													esc_html__( 'Mettre à jour vers %s maintenant', 'cgt-wp-calendar' ),
+													esc_html( (string) $update_status['remote_version'] )
+												);
+												?>
+											</a>
+										<?php endif; ?>
+									<?php endif; ?>
 									<a href="<?php echo esc_url( admin_url( 'update-core.php?force-check=1' ) ); ?>" class="button">
-										<?php esc_html_e( 'Vérifier les mises à jour Gitea maintenant', 'cgt-wp-calendar' ); ?>
+										<?php esc_html_e( 'Tableau de bord > Mises à jour', 'cgt-wp-calendar' ); ?>
 									</a>
 								</p>
 							</td>
@@ -587,7 +683,7 @@ class CGT_Cal_Admin_Pages {
 		}
 		check_admin_referer( 'cgt_cal_save_settings', 'cgt_cal_settings_nonce' );
 
-		$active_tab = isset( $_POST['cgt_cal_active_tab'] ) ? sanitize_key( wp_unslash( $_POST['cgt_cal_active_tab'] ) ) : 'display';
+		$active_tab = ( isset( $_POST['cgt_cal_active_tab'] ) && is_string( $_POST['cgt_cal_active_tab'] ) ) ? sanitize_key( wp_unslash( $_POST['cgt_cal_active_tab'] ) ) : 'display';
 
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$raw_post = wp_unslash( $_POST );
@@ -609,8 +705,8 @@ class CGT_Cal_Admin_Pages {
 		}
 		check_admin_referer( 'cgt_cal_send_test_push', 'cgt_cal_test_push_nonce' );
 
-		$title = isset( $_POST['push_title'] ) ? sanitize_text_field( wp_unslash( $_POST['push_title'] ) ) : '';
-		$body  = isset( $_POST['push_body'] ) ? sanitize_textarea_field( wp_unslash( $_POST['push_body'] ) ) : '';
+		$title = ( isset( $_POST['push_title'] ) && is_string( $_POST['push_title'] ) ) ? sanitize_text_field( wp_unslash( $_POST['push_title'] ) ) : '';
+		$body  = ( isset( $_POST['push_body'] ) && is_string( $_POST['push_body'] ) ) ? sanitize_textarea_field( wp_unslash( $_POST['push_body'] ) ) : '';
 
 		$res = CGT_Cal_Push_Service::queue_custom_notification( $title, $body, 'announcement', array( 'all' ), false );
 		$msg = is_wp_error( $res ) ? $res->get_error_message() : 'Journal #' . $res . ' traité.';

@@ -13,6 +13,10 @@ ehthumbs.db
 *.swo
 *~
 
+# Build & Archives Release
+/dist/
+/cgt-wp-calendar.zip
+
 # Logs & temporaires
 *.log
 *.tmp

@@ -1,9 +1,10 @@
 <?php
 /**
  * Plugin Name:       CGT Foix Haute-Ariège — Calendrier Militant
- * Plugin URI:        https://git.cgt-fha.fr/Union_Locale_CGT_Foix_Haute-Ariege/cgt-wp-calendar
+ * Plugin URI:        https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar
+ * Update URI:        https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar
  * Description:       Calendrier militant rapide et souverain pour l'Union Locale CGT Foix Haute-Ariège : vue en colonnes par mois, vignette détaillée, inscriptions, export .ics, API REST mobile et notifications Push.
- * Version:           1.0.1
+ * Version:           1.0.2
  * Requires at least: 6.4
  * Tested up to:      6.9
  * Requires PHP:      8.0
@@ -17,11 +18,13 @@
  * @package CGT_WP_Calendar
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CGT_CAL_VERSION', '1.0.1' );
+define( 'CGT_CAL_VERSION', '1.0.2' );
 define( 'CGT_CAL_DB_VERSION', '1.0.0' );
 define( 'CGT_CAL_FILE', __FILE__ );
 define( 'CGT_CAL_PATH', plugin_dir_path( __FILE__ ) );
@@ -30,7 +33,7 @@ define( 'CGT_CAL_BASENAME', plugin_basename( __FILE__ ) );
 
 require_once CGT_CAL_PATH . 'includes/class-cgt-cal-activator.php';
 require_once CGT_CAL_PATH . 'includes/class-cgt-cal-settings.php';
-require_once CGT_CAL_PATH . 'includes/class-cgt-cal-gitea-updater.php';
+require_once CGT_CAL_PATH . 'includes/class-cgt-cal-github-updater.php';
 require_once CGT_CAL_PATH . 'includes/class-cgt-cal-post-type.php';
 require_once CGT_CAL_PATH . 'includes/class-cgt-cal-event-service.php';
 require_once CGT_CAL_PATH . 'includes/class-cgt-cal-registration-service.php';
@@ -58,7 +61,7 @@ register_deactivation_hook( __FILE__, array( 'CGT_Cal_Activator', 'deactivate' )
 function cgt_cal_boot_plugin(): void {
 	CGT_Cal_Activator::maybe_upgrade();
 	CGT_Cal_Settings::init();
-	CGT_Cal_Gitea_Updater::init();
+	CGT_Cal_GitHub_Updater::init();
 	CGT_Cal_Post_Type::init();
 	CGT_Cal_ICS_Service::init();
 	CGT_Cal_Push_Service::init();

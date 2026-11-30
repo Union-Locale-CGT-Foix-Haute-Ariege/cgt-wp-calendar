@@ -1,8 +1,8 @@
 # AGENTS.md — RÉFÉRENTIEL TECHNIQUE : EXTENSION `cgt-wp-calendar`
 
 **Projet :** Agenda militant de l'Union Locale CGT Foix Haute-Ariège (`https://cgt-fha.fr/`)
-**Dépôt Gitea officiel :** `https://git.cgt-fha.fr/Union_Locale_CGT_Foix_Haute-Ariege/cgt-wp-calendar.git`
-**Thème compagnon :** `cgt-wp-theme` (`https://git.cgt-fha.fr/Union_Locale_CGT_Foix_Haute-Ariege/cgt-wp-theme.git`)
+**Dépôt GitHub officiel :** `https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar.git`
+**Thème compagnon :** `cgt-wp-theme` (`https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-theme.git`)
 **Documentation Mobile & Push :** [docs/MOBILE_API_AND_PUSH.md](docs/MOBILE_API_AND_PUSH.md)
 
 ---
@@ -10,14 +10,14 @@
 ## 1. PHILOSOPHIE TECHNIQUE & INTERDICTIONS STRICTES
 
 1. **Zéro étape de compilation (No-Build) :**
-   - L'archive `/archive/main.zip` téléchargée par WordPress depuis Gitea doit être **100 % prête à l'emploi** sans exécuter `npm`, `webpack` ou `composer install`.
+   - L'archive `cgt-wp-calendar.zip` attachée aux **GitHub Releases** doit être **100 % prête à l'emploi** sans exécuter `npm`, `webpack` ou `composer install`.
    - Ne jamais introduire de pipeline React/JSX compilé ni de dépendances externes `vendor/` obligatoires.
 2. **Souveraineté & Performance (RGPD) :**
    - **Zéro jQuery**, **zéro CDN externe**, **zéro Google Fonts**. Uniquement PHP 8.0+ typé, CSS moderne natif (héritant les variables de `cgt-wp-theme` avec valeurs de repli) et JS Vanilla ES6 (`defer`).
    - Les assets CSS/JS front (`assets/css/frontend.css`, `assets/js/frontend.js`) et admin (`assets/css/admin.css`, `assets/js/admin.js`) ne doivent être chargés **que** sur les pages où le calendrier ou un évènement est présent.
 3. **Préservation stricte des données :**
    - Lire les réglages via `CGT_Cal_Settings::get_all()` (`wp_parse_args`).
-   - Ne jamais écraser les évènements, inscriptions, terminaux Push ou réglages lors des mises à jour Gitea ou désactivations.
+   - Ne jamais écraser les évènements, inscriptions, terminaux Push ou réglages lors des mises à jour ou désactivations.
    - `uninstall.php` conserve les données par défaut sauf si `delete_data_on_uninstall === 1`.
 4. **Périmètre fonctionnel volontaire :**
    - Pas de moteur de récurrence complexe (les permanences hebdomadaires restent gérées par le thème) : la recréation d'évènements répétitifs passe par le bouton **« Dupliquer » en 1 clic** dans `CGT_Cal_Admin_List`.
@@ -69,8 +69,8 @@ Toute logique métier est centralisée dans `includes/` et partagée à l'identi
 
 ---
 
-## 5. PROCÉDURE DE MISE À JOUR GITEA (`Commit > Gitea > WordPress`)
+## 5. PROCÉDURE DE MISE À JOUR GITHUB RELEASES
 
 1. Ne jamais mettre de chemins serveur en dur (VPS cible : `/var/www/fastuser/data/www/cgt-fha.fr/wp-content/plugins/cgt-wp-calendar/`).
-2. À chaque publication : mettre à jour `Version:` + `CGT_CAL_VERSION` dans `cgt-wp-calendar.php` et `Stable tag:` dans `readme.txt`, puis pousser sur `origin main`.
-3. `CGT_Cal_Gitea_Updater` injecte un objet `stdClass` dans `pre_set_site_transient_update_plugins`, renseigne `plugins_api` et renomme l'archive extraite dans `upgrader_source_selection`.
+2. À chaque publication : mettre à jour `Version:` + `CGT_CAL_VERSION` dans `cgt-wp-calendar.php` (`Update URI: https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar`) et `Stable tag:` + `== Changelog ==` dans `readme.txt`, pousser sur `github main`, générer l'archive `dist/cgt-wp-calendar.zip` avec chemins POSIX `/` (dossier parent `cgt-wp-calendar/`, sans `.git/`, `docs/`, `AGENTS.md`, `dist/`), puis publier la GitHub Release `vX.Y.Z` avec l'asset `cgt-wp-calendar.zip`.
+3. `CGT_Cal_GitHub_Updater` (`includes/class-cgt-cal-github-updater.php`) interroge `releases/latest` (cache transient 6 h, gestion rate-limit), branche `update_plugins_github.com` (filtré strictement sur `CGT_CAL_BASENAME`), `pre_set_site_transient_update_plugins`, `site_transient_update_plugins` (lecture cache seule), `plugins_api` (notes de version GitHub), `load-update-core.php` (contournement du verrou 60 s sur `force-check`), `upgrader_source_selection` et la vérification manuelle sécurisée via `admin-post.php`.
