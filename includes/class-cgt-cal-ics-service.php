@@ -31,7 +31,7 @@ class CGT_Cal_ICS_Service {
 			'id'      => $event_id,
 		);
 		if ( '' !== $occurrence_date && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $occurrence_date ) ) {
-			$args['cgt_occ'] = $occurrence_date;
+			$args['occurrence'] = $occurrence_date;
 		}
 
 		return add_query_arg( $args, home_url( '/' ) );
@@ -72,7 +72,9 @@ class CGT_Cal_ICS_Service {
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			$event_id = isset( $_GET['id'] ) ? absint( wp_unslash( $_GET['id'] ) ) : 0;
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$occ_date = isset( $_GET['cgt_occ'] ) ? sanitize_text_field( wp_unslash( $_GET['cgt_occ'] ) ) : '';
+			$occ_date = isset( $_GET['occurrence'] )
+				? sanitize_text_field( wp_unslash( $_GET['occurrence'] ) )
+				: ( isset( $_GET['cgt_occ'] ) ? sanitize_text_field( wp_unslash( $_GET['cgt_occ'] ) ) : '' );
 			$post     = $event_id > 0 ? get_post( $event_id ) : null;
 
 			if ( ! $post instanceof WP_Post || CGT_Cal_Post_Type::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status ) {
@@ -235,6 +237,9 @@ class CGT_Cal_ICS_Service {
 			if ( ! empty( $event['ics_rrule'] ) ) {
 				$lines[] = self::fold_line( 'RRULE:' . (string) $event['ics_rrule'] );
 			}
+			if ( ! empty( $event['ics_exdate'] ) ) {
+				$lines[] = self::fold_line( (string) $event['ics_exdate'] );
+			}
 			$lines[] = self::fold_line( 'SUMMARY:' . self::escape_ics_text( (string) $event['title'] ) );
 			if ( '' !== $desc ) {
 				$lines[] = self::fold_line( 'DESCRIPTION:' . self::escape_ics_text( $desc ) );
@@ -291,6 +296,10 @@ class CGT_Cal_ICS_Service {
 			$rrule = CGT_Cal_Recurrence::build_rrule( $rec_config, $tz );
 			if ( '' !== $rrule ) {
 				$dto['ics_rrule'] = $rrule;
+			}
+			$exdate_line = CGT_Cal_Recurrence::build_exdate_line( (array) $rec_config['exdates'], $occ['start'], $is_all_day );
+			if ( '' !== $exdate_line ) {
+				$dto['ics_exdate'] = $exdate_line;
 			}
 			$dto['ics_uid'] = sprintf( 'cgt-event-%d@%s', $post_id, $host );
 

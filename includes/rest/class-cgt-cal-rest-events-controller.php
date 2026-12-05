@@ -73,15 +73,22 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 			'/' . $this->rest_base . '/(?P<id>[\d]+)',
 			array(
 				'args'   => array(
-					'id'  => array(
+					'id'         => array(
 						'description'       => 'Identifiant unique de l\'évènement.',
 						'type'              => 'integer',
 						'minimum'           => 1,
 						'sanitize_callback' => 'absint',
 						'validate_callback' => 'rest_validate_request_arg',
 					),
-					'occ' => array(
+					'occurrence' => array(
 						'description'       => 'Date d\'occurrence optionnelle (YYYY-MM-DD) pour un évènement récurrent.',
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+						'validate_callback' => 'rest_validate_request_arg',
+					),
+					'occ'        => array(
+						'description'       => 'Alias optionnel de occurrence (YYYY-MM-DD).',
 						'type'              => 'string',
 						'default'           => '',
 						'sanitize_callback' => 'sanitize_text_field',
@@ -214,7 +221,10 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 
 		$occ_start = null;
 		$occ_end   = null;
-		$occ_param = trim( (string) $request->get_param( 'occ' ) );
+		$occ_param = trim( (string) $request->get_param( 'occurrence' ) );
+		if ( '' === $occ_param ) {
+			$occ_param = trim( (string) $request->get_param( 'occ' ) );
+		}
 		if ( '' !== $occ_param && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $occ_param ) ) {
 			$tz         = wp_timezone();
 			$base_dates = CGT_Cal_Event_Service::get_event_base_dates( $post, $tz );

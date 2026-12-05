@@ -119,6 +119,7 @@ class CGT_Cal_Activator {
 				$pid         = (int) $raw_pid;
 				$old_enabled = get_post_meta( $pid, '_cgt_cal_reg_enabled', true );
 				$old_mode    = (string) get_post_meta( $pid, '_cgt_cal_reg_mode', true );
+				$old_ext_url = trim( (string) get_post_meta( $pid, '_cgt_cal_reg_external_url', true ) );
 
 				if ( 'external' === $old_mode ) {
 					if ( ! empty( $old_enabled ) ) {
@@ -127,7 +128,11 @@ class CGT_Cal_Activator {
 						update_post_meta( $pid, '_cgt_cal_reg_mode', 'none' );
 					}
 				} elseif ( 'internal' === $old_mode ) {
-					update_post_meta( $pid, '_cgt_cal_reg_mode', 'auto' );
+					if ( empty( $old_enabled ) && '' !== $old_ext_url ) {
+						update_post_meta( $pid, '_cgt_cal_reg_mode', 'none' );
+					} else {
+						update_post_meta( $pid, '_cgt_cal_reg_mode', 'auto' );
+					}
 				}
 			}
 		}

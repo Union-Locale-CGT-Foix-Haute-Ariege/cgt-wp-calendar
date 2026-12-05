@@ -372,9 +372,11 @@ class CGT_Cal_Event_Service {
 					200
 				);
 			} else {
-				// Évènement ponctuel : inclure si include_past sans from, ou s'il chevauche la fenêtre.
+				// Évènement ponctuel : ne jamais couper au-delà de +2 ans lorsque `to` n'est pas spécifié.
 				if ( null === $from_utc && null === $to_utc && ! empty( $args['include_past'] ) ) {
 					$occurrences = array( $dates );
+				} elseif ( null === $to_utc ) {
+					$occurrences = $dates['end'] >= $win_start ? array( $dates ) : array();
 				} elseif ( $dates['end'] >= $win_start && $dates['start'] <= $win_end ) {
 					$occurrences = array( $dates );
 				} else {
@@ -664,7 +666,7 @@ class CGT_Cal_Event_Service {
 		$ics_url   = CGT_Cal_ICS_Service::get_event_ics_url( $post_id );
 
 		if ( $rec_config['is_recurring'] && $occurrence_start instanceof DateTimeImmutable ) {
-			$event_url = add_query_arg( 'cgt_occ', $occ_date, $event_url );
+			$event_url = add_query_arg( 'occurrence', $occ_date, $event_url );
 			$ics_url   = CGT_Cal_ICS_Service::get_event_ics_url( $post_id, $occ_date );
 		}
 
@@ -716,6 +718,8 @@ class CGT_Cal_Event_Service {
 				'freq'             => (string) $rec_config['freq'],
 				'interval'         => (int) $rec_config['interval'],
 				'until'            => (string) $rec_config['until'],
+				'count'            => (int) $rec_config['count'],
+				'exdates'          => (array) $rec_config['exdates'],
 				'origin_year'      => $origin_year,
 				'occurrence_date'  => $occ_date,
 				'occurrence_id'    => $occ_id,

@@ -217,17 +217,19 @@ if ( class_exists( 'CGT_Cal_Event_Service' ) ) {
 | `resolve_origin_year` | `public static function resolve_origin_year( int $post_id, DateTimeImmutable $base_start ): int` | `_cgt_cal_origin_year` (4 chiffres) ou fallback année de `$base_start`. |
 | `format_ordinal` | `public static function format_ordinal( int $n, bool $feminine = false ): string` | `1er` / `1re` / `2e` / `65e`… (`''` si `<= 0`). |
 | `resolve_tags` | `public static function resolve_tags( string $text, int $occurrence_year, int $origin_year, bool $trim = false ): string` | Texte résolu (protection stricte `delta <= 0` et nettoyage espaces doubles). |
-| `get_recurrence_config` | `public static function get_recurrence_config( int $post_id ): array` | `array{freq, interval, until, origin_year, is_recurring}`. |
-| `expand_occurrences` | `public static function expand_occurrences( DateTimeImmutable $base_start, DateTimeImmutable $base_end, array $config, DateTimeImmutable $window_start, DateTimeImmutable $window_end, bool $is_all_day = false, int $max_occurrences = 200 ): array` | Liste des occurrences `[start, end]` dans la fenêtre. |
-| `get_next_occurrence` | `public static function get_next_occurrence( DateTimeImmutable $base_start, DateTimeImmutable $base_end, array $config, bool $is_all_day = false, ?DateTimeImmutable $reference = null ): array` | Prochaine occurrence `[start, end]`. |
-| `resolve_occurrence_for_date` | `public static function resolve_occurrence_for_date( DateTimeImmutable $base_start, DateTimeImmutable $base_end, array $config, string $ymd, bool $is_all_day = false ): ?array` | Occurrence correspondant à `YYYY-MM-DD` ou `null`. |
-| `build_rrule` | `public static function build_rrule( array $config, DateTimeZone $tz ): string` | Règle RFC 5545 `FREQ=...;INTERVAL=...[;UNTIL=...]`. |
+| `get_recurrence_config` | `public static function get_recurrence_config( int $post_id ): array` | `array{freq, interval, until, count, exdates, origin_year, is_recurring}`. |
+| `parse_exdates` | `public static function parse_exdates( string $raw ): array` | Liste triée et dédupliquée de dates `YYYY-MM-DD` exclues (`EXDATE`). |
+| `expand_occurrences` | `public static function expand_occurrences( DateTimeImmutable $base_start, DateTimeImmutable $base_end, array $config, DateTimeImmutable $window_start, DateTimeImmutable $window_end, bool $is_all_day = false, int $max_occurrences = 200 ): array` | Liste des occurrences `[start, end]` dans la fenêtre (respecte `until`, `count` et `exdates`). |
+| `get_next_occurrence` | `public static function get_next_occurrence( DateTimeImmutable $base_start, DateTimeImmutable $base_end, array $config, bool $is_all_day = false, ?DateTimeImmutable $reference = null ): array` | Prochaine occurrence `[start, end]` (ou dernière occurrence valide si la série finie est passée). |
+| `resolve_occurrence_for_date` | `public static function resolve_occurrence_for_date( DateTimeImmutable $base_start, DateTimeImmutable $base_end, array $config, string $ymd, bool $is_all_day = false ): ?array` | Occurrence correspondant à `YYYY-MM-DD` ou `null` (y compris si exclue par `exdates`). |
+| `build_rrule` | `public static function build_rrule( array $config, DateTimeZone $tz ): string` | Règle RFC 5545 `FREQ=...;INTERVAL=...[;UNTIL=...|;COUNT=...]`. |
+| `build_exdate_line` | `public static function build_exdate_line( array $exdates, DateTimeImmutable $base_start, bool $is_all_day ): string` | Ligne RFC 5545 `EXDATE;VALUE=DATE:...` ou `EXDATE:...Z` (vide si aucune date exclue). |
 
 ### 4.4 `CGT_Cal_ICS_Service` (`includes/class-cgt-cal-ics-service.php`)
 
 | Méthode | Ligne | Signature exacte | Retour |
 | :--- | :--- | :--- | :--- |
-| `get_event_ics_url` | `24` | `public static function get_event_ics_url( int $event_id ): string` | `https://.../?cgt_ics=event&id={event_id}` |
+| `get_event_ics_url` | `24` | `public static function get_event_ics_url( int $event_id, string $occurrence_date = '' ): string` | `https://.../?cgt_ics=event&id={event_id}[&occurrence=YYYY-MM-DD]` |
 | `get_feed_ics_url` | `37` | `public static function get_feed_ics_url( string $type_slug = '' ): string` | `https://.../?cgt_ics=feed[&type={slug}]` |
 | `build_ics_document` | `104` | `public static function build_ics_document( array $events, string $calendar_name ): string` | Contenu iCalendar RFC 5545 complet (`\r\n`). |
 

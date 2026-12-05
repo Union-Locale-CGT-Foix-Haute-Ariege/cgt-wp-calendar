@@ -137,6 +137,7 @@ class CGT_Cal_Post_Type {
 			'_cgt_cal_status',
 			'_cgt_cal_recurrence_freq',
 			'_cgt_cal_recurrence_until',
+			'_cgt_cal_recurrence_exdates',
 			'_cgt_cal_location_name',
 			'_cgt_cal_location_address',
 			'_cgt_cal_location_map_url',
@@ -168,6 +169,7 @@ class CGT_Cal_Post_Type {
 		$int_keys = array(
 			'_cgt_cal_is_all_day',
 			'_cgt_cal_recurrence_interval',
+			'_cgt_cal_recurrence_count',
 			'_cgt_cal_origin_year',
 			'_cgt_cal_attachment_enabled',
 			'_cgt_cal_attachment_file_id',
@@ -315,9 +317,28 @@ class CGT_Cal_Post_Type {
 		$is_all_day         = ! empty( get_post_meta( $post_id, '_cgt_cal_is_all_day', true ) ) ? 1 : 0;
 		$rec_config         = CGT_Cal_Recurrence::get_recurrence_config( $post_id );
 		$is_recurring       = ! empty( $rec_config['is_recurring'] ) ? 1 : 0;
-		$recurrence_end_utc = ( 1 === $is_recurring && '' !== $rec_config['until'] )
-			? CGT_Cal_Event_Service::local_to_utc( $rec_config['until'] . ' 23:59:59' )
-			: null;
+		$recurrence_end_utc = null;
+		if ( 1 === $is_recurring ) {
+			if ( '' !== $rec_config['until'] ) {
+				$recurrence_end_utc = CGT_Cal_Event_Service::local_to_utc( $rec_config['until'] . ' 23:59:59' );
+			} elseif ( (int) $rec_config['count'] > 0 ) {
+				$tz          = wp_timezone();
+				$base_dates  = CGT_Cal_Event_Service::get_event_base_dates( $post, $tz );
+				$last_start  = CGT_Cal_Recurrence::step_date(
+					$base_dates['start'],
+					(string) $rec_config['freq'],
+					(int) $rec_config['interval'],
+					max( 0, (int) $rec_config['count'] - 1 )
+				);
+				$last_end    = CGT_Cal_Recurrence::compute_occurrence_end(
+					$base_dates['start'],
+					$base_dates['end'],
+					$last_start,
+					1 === $is_all_day
+				);
+				$recurrence_end_utc = $last_end->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+			}
+		}
 
 		$resolved_reg = CGT_Cal_Event_Service::resolve_registration_for_event( $post_id );
 		$reg_enabled  = ( is_array( $resolved_reg ) && ! empty( $resolved_reg['enabled'] ) ) ? 1 : 0;

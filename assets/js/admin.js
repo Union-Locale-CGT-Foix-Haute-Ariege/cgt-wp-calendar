@@ -33,6 +33,8 @@
 	const recFreqEl = document.getElementById('cgt_cal_recurrence_freq');
 	const recIntervalEl = document.getElementById('cgt_cal_recurrence_interval');
 	const recUntilEl = document.getElementById('cgt_cal_recurrence_until');
+	const recCountEl = document.getElementById('cgt_cal_recurrence_count');
+	const recExdatesEl = document.getElementById('cgt_cal_recurrence_exdates');
 	const originYearEl = document.getElementById('cgt_cal_origin_year');
 	const recExtraEls = document.querySelectorAll('[data-cgt-cal-rec-extra]');
 	const annivPreviewBox = document.querySelector('[data-cgt-cal-anniv-preview]');
@@ -173,6 +175,20 @@
 		return base;
 	}
 
+	function formatYmdIso(parts) {
+		return parts.y + '-' + String(parts.m).padStart(2, '0') + '-' + String(parts.d).padStart(2, '0');
+	}
+
+	function parseExdatesSet(raw) {
+		const set = new Set();
+		String(raw || '').split(/[\s,;]+/).forEach((tok) => {
+			if (/^\d{4}-\d{2}-\d{2}$/.test(tok)) {
+				set.add(tok);
+			}
+		});
+		return set;
+	}
+
 	function computeNextOccurrenceYmd() {
 		const now = new Date();
 		const today = { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
@@ -180,32 +196,48 @@
 		const freq = recFreqEl ? recFreqEl.value : 'none';
 		const interval = Math.max(1, Math.min(99, parseInt(recIntervalEl ? recIntervalEl.value : '1', 10) || 1));
 		const until = parseYmd(recUntilEl ? recUntilEl.value : '');
+		const count = Math.max(0, Math.min(500, parseInt(recCountEl ? recCountEl.value : '0', 10) || 0));
+		const exdates = parseExdatesSet(recExdatesEl ? recExdatesEl.value : '');
 
-		if (freq === 'none' || ymdToComparable(base) >= ymdToComparable(today)) {
+		if (freq === 'none') {
+			return base;
+		}
+		if (ymdToComparable(base) >= ymdToComparable(today) && !exdates.has(formatYmdIso(base))) {
 			return base;
 		}
 
-		let step = 1;
-		if (freq === 'yearly') {
-			step = Math.max(1, Math.floor((today.y - base.y) / interval));
-		} else if (freq === 'monthly') {
-			const diffM = ((today.y - base.y) * 12) + (today.m - base.m);
-			step = Math.max(1, Math.floor(diffM / interval));
-		} else if (freq === 'weekly') {
-			const d1 = new Date(base.y, base.m - 1, base.d).getTime();
-			const d2 = new Date(today.y, today.m - 1, today.d).getTime();
-			step = Math.max(1, Math.floor((d2 - d1) / (86400000 * 7 * interval)));
+		const target = (until && ymdToComparable(until) < ymdToComparable(today)) ? until : today;
+		let step = 0;
+		if (ymdToComparable(target) > ymdToComparable(base)) {
+			if (freq === 'yearly') {
+				step = Math.max(0, Math.floor((target.y - base.y) / interval) - 1);
+			} else if (freq === 'monthly') {
+				const diffM = ((target.y - base.y) * 12) + (target.m - base.m);
+				step = Math.max(0, Math.floor(diffM / interval) - 1);
+			} else if (freq === 'weekly') {
+				const d1 = new Date(base.y, base.m - 1, base.d).getTime();
+				const d2 = new Date(target.y, target.m - 1, target.d).getTime();
+				step = Math.max(0, Math.floor((d2 - d1) / (86400000 * 7 * interval)) - 1);
+			}
+		}
+		if (count > 0 && step >= count) {
+			step = Math.max(0, count - 1);
 		}
 
 		let last = base;
 		for (let i = 0; i < 400; i++) {
+			if (count > 0 && step >= count) {
+				return last;
+			}
 			const candidate = stepYmd(base, freq, interval, step);
 			if (until && ymdToComparable(candidate) > ymdToComparable(until)) {
 				return last;
 			}
-			last = candidate;
-			if (ymdToComparable(candidate) >= ymdToComparable(today)) {
-				return candidate;
+			if (!exdates.has(formatYmdIso(candidate))) {
+				last = candidate;
+				if (ymdToComparable(candidate) >= ymdToComparable(today)) {
+					return candidate;
+				}
 			}
 			step++;
 		}
@@ -275,6 +307,12 @@
 	}
 	if (recUntilEl) {
 		recUntilEl.addEventListener('change', updateDynamicPreviews);
+	}
+	if (recCountEl) {
+		recCountEl.addEventListener('input', updateDynamicPreviews);
+	}
+	if (recExdatesEl) {
+		recExdatesEl.addEventListener('input', updateDynamicPreviews);
 	}
 	if (originYearEl) {
 		originYearEl.addEventListener('input', updateDynamicPreviews);

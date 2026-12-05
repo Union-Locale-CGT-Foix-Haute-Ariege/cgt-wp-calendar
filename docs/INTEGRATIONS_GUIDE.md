@@ -47,7 +47,7 @@ Dans `assets/css/frontend.css`, les blocs `.cgt-cal-page-wrap` et `.cgt-cal-sing
 - Structure & héro : `.cgt-container`, `.cgt-page-hero`, `.cgt-page-hero__title`, `.cgt-breadcrumb`, `.cgt-article-wrap`, `.cgt-section__footer`
 - Boutons : `.cgt-btn`, `.cgt-btn--primary`, `.cgt-btn--outline-dark`, `.cgt-btn--subtle`
 - Partage : `.cgt-share-box`, `.cgt-share-box__label`, `.cgt-share-box__actions`, `.cgt-share-btn`
-- Préfixe propre au calendrier : `.cgt-cal-*` (`.cgt-cal-app`, `.cgt-cal-board`, `.cgt-cal-card`, `.cgt-cal-vignette`, `.cgt-cal-modal`, `.cgt-cal-reg-form`).
+- Préfixe propre au calendrier : `.cgt-cal-*` (`.cgt-cal-app`, `.cgt-cal-board`, `.cgt-cal-card`, `.cgt-cal-vignette`, `.cgt-cal-modal`).
 
 ---
 
@@ -123,7 +123,6 @@ function cgt_sondages_attach_to_calendar_event( int $event_id, string $campaign_
         return false;
     }
 
-    update_post_meta( $event_id, '_cgt_cal_reg_enabled', 1 );
     update_post_meta( $event_id, '_cgt_cal_reg_mode', 'external' );
     update_post_meta( $event_id, '_cgt_cal_reg_external_url', esc_url_raw( $campaign_url ) );
     update_post_meta( $event_id, '_cgt_cal_reg_label', sanitize_text_field( $button_label ) );
@@ -138,8 +137,8 @@ function cgt_sondages_attach_to_calendar_event( int $event_id, string $campaign_
 
 #### C. Exposer `registration_url` et les places restantes côté REST ou cartes agenda
 
-`EventDto['registration']` expose déjà `mode`, `external_url`, `max_seats`, `registered_count`, `remaining_seats` et `is_open`.  
-Si `cgt-wp-sondages` (ou un module compagnon) souhaite ajouter un champ plat `registration_url` sur les réponses `/wp-json/cgt-calendar/v1/events*` sans modifier le code de `cgt-wp-calendar` :
+`EventDto['registration']` expose déjà `source`, `mode`, `external_url`, `registration_url`, `max_seats`, `registered_count`, `remaining_seats`, `allow_waitlist` et `is_open`.  
+Si un module compagnon souhaite ajouter un champ plat `registration_url` à la racine des réponses `/wp-json/cgt-calendar/v1/events*` sans modifier le code de `cgt-wp-calendar` :
 
 ```php
 add_filter( 'rest_post_dispatch', function ( WP_HTTP_Response $response, WP_REST_Server $server, WP_REST_Request $request ) {
@@ -155,9 +154,7 @@ add_filter( 'rest_post_dispatch', function ( WP_HTTP_Response $response, WP_REST
         }
         $reg = $event['registration'] ?? null;
         if ( is_array( $reg ) && ! empty( $reg['enabled'] ) ) {
-            $event['registration_url'] = 'external' === ( $reg['mode'] ?? '' )
-                ? (string) ( $reg['external_url'] ?? '' )
-                : (string) ( $event['url'] ?? '' );
+            $event['registration_url'] = (string) ( $reg['registration_url'] ?? $reg['external_url'] ?? '' );
         } else {
             $event['registration_url'] = '';
         }
@@ -184,7 +181,7 @@ if ( class_exists( 'CGT_Cal_Event_Service' ) ) {
     $ev = CGT_Cal_Event_Service::get_event_dto( $event_id );
     if ( is_array( $ev ) && is_array( $ev['registration'] ) && ! empty( $ev['registration']['enabled'] ) ) {
         $reg    = $ev['registration'];
-        $target = 'external' === $reg['mode'] ? (string) $reg['external_url'] : (string) $ev['url'];
+        $target = (string) ( $reg['registration_url'] ?? $reg['external_url'] ?? $ev['url'] );
 
         echo '<div class="cgt-cal-card__reg-cta">';
         if ( ! empty( $reg['is_open'] ) ) {

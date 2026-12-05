@@ -16,7 +16,7 @@
 | `GET` | `/manifest` | Public (`__return_true`) | Non | `200 OK` | Manifeste léger, `events_generation`, types & état Push. |
 | `GET` | `/events` | Public (`__return_true`) | Non | `200 OK` | Liste paginée d'`EventDto` (occurrences récurrentes dépliées et balises résolues) + `X-WP-Total` / `X-WP-TotalPages`. |
 | `GET` | `/events/sync` | Public (`__return_true`) | Non | `200 OK` | Delta sync offline-first (`updated` + `deleted_ids`). |
-| `GET` | `/events/{id}` | Public (`__return_true`) | Non | `200 OK` | Détail d'un `EventDto` unique (option `?occ=YYYY-MM-DD`, liens `self` & `alternate`). |
+| `GET` | `/events/{id}` | Public (`__return_true`) | Non | `200 OK` | Détail d'un `EventDto` unique (option `?occurrence=YYYY-MM-DD`, alias `?occ=`, liens `self` & `alternate`). |
 | `GET` | `/types` | Public (`__return_true`) | Non | `200 OK` | Liste des types `cgt_event_type` avec `upcoming_count`. |
 | `POST` | `/push/register` | Public + `X-CGT-App-Key` *(si activée)* | **30 req / 10 min** | `200 OK` | Enregistrement / rafraîchissement jeton appareil Push. |
 | `POST` | `/push/unregister` | Public + `X-CGT-App-Key` *(si activée)* | **30 req / 10 min** | `200 OK` | Désactivation immédiate d'un terminal (`active = 0`). |
@@ -180,6 +180,8 @@ X-WP-TotalPages: 1
       "freq": "none",
       "interval": 1,
       "until": "",
+      "count": 0,
+      "exdates": [],
       "origin_year": 2026,
       "occurrence_date": "2026-11-26",
       "occurrence_id": "145-20261126",
@@ -235,7 +237,7 @@ Host: cgt-fha.fr
 
 Retourne un `EventDto` unique ainsi que les liens REST `_links.self` et `_links.alternate`.
 
-**Paramètres :** `id` *(integer >= 1)*, `occ` *(string optionnel `YYYY-MM-DD` pour résoudre une occurrence précise d'un évènement récurrent)*.
+**Paramètres :** `id` *(integer >= 1)*, `occurrence` *(string optionnel `YYYY-MM-DD`, alias rétrocompatible `occ`, pour résoudre une occurrence précise d'un évènement récurrent)*.
 
 **Réponse `200 OK` :** objet `EventDto` identique aux éléments de `GET /events`.
 
@@ -532,6 +534,8 @@ data class EventRecurrenceDto(
     val freq: String = "none",
     val interval: Int = 1,
     val until: String = "",
+    val count: Int = 0,
+    val exdates: List<String> = emptyList(),
     @SerialName("origin_year") val originYear: Int = 0,
     @SerialName("occurrence_date") val occurrenceDate: String = "",
     @SerialName("occurrence_id") val occurrenceId: String = "",

@@ -423,6 +423,8 @@ class CGT_Cal_Admin_List {
 			'_cgt_cal_recurrence_freq',
 			'_cgt_cal_recurrence_interval',
 			'_cgt_cal_recurrence_until',
+			'_cgt_cal_recurrence_count',
+			'_cgt_cal_recurrence_exdates',
 			'_cgt_cal_origin_year',
 			'_cgt_cal_location_name',
 			'_cgt_cal_location_address',

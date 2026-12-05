@@ -26,7 +26,7 @@
    - Ne jamais écraser les évènements, inscriptions, terminaux Push ou réglages lors des mises à jour ou désactivations.
    - `uninstall.php` conserve les données par défaut sauf si `delete_data_on_uninstall === 1`.
 4. **Périmètre fonctionnel :**
-   - Moteur de récurrence léger intégré (`CGT_Cal_Recurrence` : `none`, `weekly`, `monthly`, `yearly`, intervalle, fin optionnelle) + balises d'anniversaire dynamiques (`{anniv}`, `{anniv_f}`, `{ans}`, `{origine}`, `{annee}`) avec champ `_cgt_cal_origin_year`.
+   - Moteur de récurrence léger intégré (`CGT_Cal_Recurrence` : `none`, `weekly`, `monthly`, `yearly`, intervalle, fin optionnelle par date `until` ou nombre `count`, dates exclues `EXDATE`) + balises d'anniversaire dynamiques (`{anniv}`, `{anniv_f}`, `{ans}`, `{origine}`, `{annee}`) avec champ `_cgt_cal_origin_year`.
    - Aucun module d'inscription interne : les inscriptions avancées sont déléguées nativement à `cgt-wp-sondages` (lecture seule / filtre `cgt_calendar_event_registration`, sans dépendance bloquante) ou à un lien externe libre.
    - Le champ `_cgt_cal_audience` (`public` | `syndique`) est **purement informatif** : tous les évènements publiés restent visibles publiquement sur le site et dans l'API REST.
 
@@ -36,9 +36,9 @@
 
 ### Couche Service partagée (Anti-dérive)
 Toute logique métier est centralisée dans `includes/` et partagée à l'identique par les gabarits front, l'admin et les contrôleurs REST (sans jamais appeler `rest_do_request()` en interne) :
-- `CGT_Cal_Recurrence` : récurrence légère (`weekly`/`monthly`/`yearly`), expansion d'occurrences dans une fenêtre, génération `RRULE`, et résolution des balises dynamiques (`{anniv}`, `{anniv_f}`, `{ans}`, `{origine}`, `{annee}`) avec protection `delta <= 0`.
+- `CGT_Cal_Recurrence` : récurrence légère (`weekly`/`monthly`/`yearly`, fin par date ou nombre, `EXDATE`), expansion d'occurrences à la volée dans une fenêtre, génération `RRULE`/`EXDATE`, et résolution des balises dynamiques (`{anniv}`, `{anniv_f}`, `{ans}`, `{origine}`, `{annee}`) avec protection `delta <= 0`.
 - `CGT_Cal_Event_Service` : conversion timezone site <-> UTC, requêtes rapides sur `cgt_cal_index`, expansion d'occurrences, pont natif `cgt-wp-sondages` en cascade (`cgt_calendar_event_registration` → `cgt_sondages_get_open_campaigns()` → lien externe), cache Transient versionné par `cgt_cal_last_changed`, DTO normalisé unique.
-- `CGT_Cal_ICS_Service` : génération RFC 5545 (`?cgt_ics=event&id=X[&cgt_occ=YYYY-MM-DD]` et `?cgt_ics=feed`) avec `RRULE` ou `VEVENT` individuels si balises dynamiques.
+- `CGT_Cal_ICS_Service` : génération RFC 5545 (`?cgt_ics=event&id=X[&occurrence=YYYY-MM-DD]` et `?cgt_ics=feed`) avec `RRULE`/`EXDATE` ou `VEVENT` individuels si balises dynamiques.
 - `CGT_Cal_Push_Service` : file asynchrone `WP-Cron` (`cgt_cal_dispatch_push_job`) avec verrou d'idempotence Transient, routage vers `CGT_Cal_Push_FCM` (JWT RS256 natif OpenSSL) et/ou `CGT_Cal_Push_Webhook` (signature `X-CGT-Signature: sha256=...`).
 
 ### Tables SQL personnalisées (`CGT_Cal_Activator`)
@@ -48,7 +48,7 @@ Toute logique métier est centralisée dans `includes/` et partagée à l'identi
 
 ### Clés post-meta sur `cgt_event` (taxonomie `cgt_event_type`)
 - Dates & statut : `_cgt_cal_start`, `_cgt_cal_end`, `_cgt_cal_is_all_day`, `_cgt_cal_audience`, `_cgt_cal_status`
-- Récurrence & anniversaire : `_cgt_cal_recurrence_freq`, `_cgt_cal_recurrence_interval`, `_cgt_cal_recurrence_until`, `_cgt_cal_origin_year`
+- Récurrence & anniversaire : `_cgt_cal_recurrence_freq`, `_cgt_cal_recurrence_interval`, `_cgt_cal_recurrence_until`, `_cgt_cal_recurrence_count`, `_cgt_cal_recurrence_exdates`, `_cgt_cal_origin_year`
 - Lieu : `_cgt_cal_location_name`, `_cgt_cal_location_address`, `_cgt_cal_location_map_url`
 - Document/lien : `_cgt_cal_attachment_enabled`, `_cgt_cal_attachment_type`, `_cgt_cal_attachment_file_id`, `_cgt_cal_attachment_url`, `_cgt_cal_attachment_label`
 - Inscription (pont `cgt-wp-sondages` / externe) : `_cgt_cal_reg_mode` (`auto`|`external`|`none`), `_cgt_cal_reg_campaign_id`, `_cgt_cal_reg_external_url`, `_cgt_cal_reg_label`

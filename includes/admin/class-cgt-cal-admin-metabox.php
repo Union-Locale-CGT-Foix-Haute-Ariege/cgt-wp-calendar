@@ -103,6 +103,8 @@ class CGT_Cal_Admin_Metabox {
 		$rec_freq     = (string) $rec_config['freq'];
 		$rec_interval = (int) $rec_config['interval'];
 		$rec_until    = (string) $rec_config['until'];
+		$rec_count    = (int) $rec_config['count'];
+		$rec_exdates  = implode( ', ', (array) $rec_config['exdates'] );
 		$origin_year  = (int) $rec_config['origin_year'];
 
 		$loc_name    = (string) get_post_meta( $post_id, '_cgt_cal_location_name', true );
@@ -236,6 +238,31 @@ class CGT_Cal_Admin_Metabox {
 							step="1"
 							value="<?php echo $origin_year > 0 ? (int) $origin_year : ''; ?>"
 							placeholder="<?php esc_attr_e( 'Ex : 1961 (défaut : année début)', 'cgt-wp-calendar' ); ?>"
+						/>
+					</div>
+				</div>
+
+				<div class="cgt-cal-mb-grid cgt-cal-mb-grid--two" style="margin-top: 10px;" data-cgt-cal-rec-extra <?php echo 'none' === $rec_freq ? 'hidden' : ''; ?>>
+					<div class="cgt-cal-mb-field">
+						<label for="cgt_cal_recurrence_count"><?php esc_html_e( 'Nombre max d\'occurrences (optionnel, 0 = illimité)', 'cgt-wp-calendar' ); ?></label>
+						<input
+							type="number"
+							id="cgt_cal_recurrence_count"
+							name="cgt_cal_recurrence_count"
+							min="0"
+							max="500"
+							value="<?php echo $rec_count > 0 ? (int) $rec_count : ''; ?>"
+							placeholder="<?php esc_attr_e( 'Ex : 10 (ignoré si une date de fin est définie)', 'cgt-wp-calendar' ); ?>"
+						/>
+					</div>
+					<div class="cgt-cal-mb-field">
+						<label for="cgt_cal_recurrence_exdates"><?php esc_html_e( 'Dates exclues / exceptions (optionnel, AAAA-MM-JJ)', 'cgt-wp-calendar' ); ?></label>
+						<input
+							type="text"
+							id="cgt_cal_recurrence_exdates"
+							name="cgt_cal_recurrence_exdates"
+							value="<?php echo esc_attr( $rec_exdates ); ?>"
+							placeholder="<?php esc_attr_e( 'Ex : 2026-08-15, 2027-01-01', 'cgt-wp-calendar' ); ?>"
 						/>
 					</div>
 				</div>
@@ -598,10 +625,18 @@ class CGT_Cal_Admin_Metabox {
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $rec_until ) || 'none' === $rec_freq ) {
 			$rec_until = '';
 		}
+		$rec_count = isset( $_POST['cgt_cal_recurrence_count'] ) ? min( 500, absint( wp_unslash( $_POST['cgt_cal_recurrence_count'] ) ) ) : 0;
+		if ( 'none' === $rec_freq ) {
+			$rec_count = 0;
+		}
+		$rec_exdates_raw = isset( $_POST['cgt_cal_recurrence_exdates'] ) ? sanitize_text_field( wp_unslash( $_POST['cgt_cal_recurrence_exdates'] ) ) : '';
+		$rec_exdates     = 'none' === $rec_freq ? '' : implode( ',', CGT_Cal_Recurrence::parse_exdates( $rec_exdates_raw ) );
 
 		update_post_meta( $post_id, '_cgt_cal_recurrence_freq', $rec_freq );
 		update_post_meta( $post_id, '_cgt_cal_recurrence_interval', $rec_interval );
 		update_post_meta( $post_id, '_cgt_cal_recurrence_until', $rec_until );
+		update_post_meta( $post_id, '_cgt_cal_recurrence_count', $rec_count );
+		update_post_meta( $post_id, '_cgt_cal_recurrence_exdates', $rec_exdates );
 
 		$origin_year_raw = isset( $_POST['cgt_cal_origin_year'] ) ? absint( wp_unslash( $_POST['cgt_cal_origin_year'] ) ) : 0;
 		if ( $origin_year_raw >= 1000 && $origin_year_raw <= 2999 ) {

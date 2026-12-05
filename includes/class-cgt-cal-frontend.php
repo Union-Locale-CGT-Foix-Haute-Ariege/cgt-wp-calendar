@@ -35,7 +35,8 @@ class CGT_Cal_Frontend {
 	}
 
 	/**
-	 * Retourne le DTO d'un évènement pour la page détail en tenant compte d'un éventuel `?cgt_occ=YYYY-MM-DD`.
+	 * Retourne le DTO d'un évènement pour la page détail en tenant compte d'un éventuel `?occurrence=YYYY-MM-DD`
+	 * (ou alias `?cgt_occ=YYYY-MM-DD`), avec repli automatique sur la prochaine occurrence à venir.
 	 *
 	 * @return array<string, mixed>|null
 	 */
@@ -46,7 +47,9 @@ class CGT_Cal_Frontend {
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$occ_raw = isset( $_GET['cgt_occ'] ) ? sanitize_text_field( wp_unslash( $_GET['cgt_occ'] ) ) : '';
+		$occ_raw = isset( $_GET['occurrence'] )
+			? sanitize_text_field( wp_unslash( $_GET['occurrence'] ) )
+			: ( isset( $_GET['cgt_occ'] ) ? sanitize_text_field( wp_unslash( $_GET['cgt_occ'] ) ) : '' );
 		if ( '' !== $occ_raw && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $occ_raw ) ) {
 			$tz         = wp_timezone();
 			$base_dates = CGT_Cal_Event_Service::get_event_base_dates( $post, $tz );

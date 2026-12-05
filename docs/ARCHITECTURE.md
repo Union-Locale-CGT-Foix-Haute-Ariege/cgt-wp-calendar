@@ -20,7 +20,7 @@
 
 ### 1.2 Dépendances embarquées (`assets/vendor/`)
 
-| Dossier / Bibliothèque | État en v1.0.2 | Licence | Rôle |
+| Dossier / Bibliothèque | État en v1.1.0 | Licence | Rôle |
 | :--- | :--- | :--- | :--- |
 | `assets/vendor/` | **Absent (non utilisé)** | — | Aucune bibliothèque tierce embarquée. CSS natif + JS Vanilla ES6 + icônes SVG inline dans `CGT_Cal_Frontend::svg_icon()`. |
 | PHP `openssl` *(extension serveur)* | Requis uniquement si FCM HTTP v1 activé | PHP License | Signature RS256 du JWT d'authentification Google OAuth2 dans `CGT_Cal_Push_FCM`. |
@@ -85,7 +85,7 @@ cgt-wp-calendar/
 
 ### 2.2 Constantes globales (`cgt-wp-calendar.php`)
 
-| Constante | Valeur en v1.0.2 | Rôle |
+| Constante | Valeur en v1.1.0 | Rôle |
 | :--- | :--- | :--- |
 | `CGT_CAL_VERSION` | `'1.1.0'` | Version applicative du plugin (cache-busting fallback, manifeste REST, User-Agent GitHub). |
 | `CGT_CAL_DB_VERSION` | `'1.1.0'` | Version du schéma SQL comparée à l'option `cgt_cal_db_version` dans `maybe_upgrade()`. |
@@ -94,23 +94,23 @@ cgt-wp-calendar/
 | `CGT_CAL_URL` | `plugin_dir_url( __FILE__ )` | URL publique du répertoire plugin (avec slash final). |
 | `CGT_CAL_BASENAME` | `plugin_basename( __FILE__ )` | Basename WordPress (`cgt-wp-calendar/cgt-wp-calendar.php`). |
 
-### 2.3 Responsabilités des 14 classes PHP
+### 2.3 Responsabilités des 17 classes PHP
 
 | Classe | Fichier | Chargement | Responsabilité principale |
 | :--- | :--- | :--- | :--- |
 | `CGT_Cal_Activator` | `includes/class-cgt-cal-activator.php` | Global | Création/mise à jour des 3 tables SQL (`dbDelta`), migration idempotente v1.1.0 (`DROP TABLE IF EXISTS cgt_cal_registrations`, purge métas/transients internes), seed taxonomie & `/calendrier/`. |
 | `CGT_Cal_Settings` | `includes/class-cgt-cal-settings.php` | Global | Lecture fusionnée (`wp_parse_args`) et écriture assainie de `cgt_cal_settings` (autoload) et `cgt_cal_push_secrets` (no-autoload). |
 | `CGT_Cal_GitHub_Updater` | `includes/class-cgt-cal-github-updater.php` | Global | Détection et mise à jour 1-clic depuis GitHub Releases (`releases/latest`), priorité asset `cgt-wp-calendar.zip`, modale notes de version, gestion rate-limit API. |
-| `CGT_Cal_Post_Type` | `includes/class-cgt-cal-post-type.php` | Global | Enregistrement CPT `cgt_event` (`rest_base: cgt-events`) & taxonomie `cgt_event_type`, déclaration des 23 post-meta REST, synchronisation `cgt_cal_index`, invalidation cache `cgt-wp-sondages`. |
-| `CGT_Cal_Recurrence` | `includes/class-cgt-cal-recurrence.php` | Global | Récurrence légère (`weekly`, `monthly`, `yearly`), expansion d'occurrences, `RRULE`, résolution des balises dynamiques (`{anniv}`, `{anniv_f}`, `{ans}`, `{origine}`, `{annee}`) avec protection `delta <= 0`. |
+| `CGT_Cal_Post_Type` | `includes/class-cgt-cal-post-type.php` | Global | Enregistrement CPT `cgt_event` (`rest_base: cgt-events`) & taxonomie `cgt_event_type`, déclaration des 25 post-meta REST, synchronisation `cgt_cal_index`, invalidation cache `cgt-wp-sondages`. |
+| `CGT_Cal_Recurrence` | `includes/class-cgt-cal-recurrence.php` | Global | Récurrence légère (`weekly`, `monthly`, `yearly`, fin par date `until` ou nombre `count`, dates exclues `EXDATE`), expansion d'occurrences, `RRULE`, résolution des balises dynamiques (`{anniv}`, `{anniv_f}`, `{ans}`, `{origine}`, `{annee}`) avec protection `delta <= 0`. |
 | `CGT_Cal_Event_Service` | `includes/class-cgt-cal-event-service.php` | Global | Conversions UTC/locale, requêtes paginées indexées + expansion d'occurrences, pont natif `cgt-wp-sondages` en cascade (`resolve_registration_dto`), plateau par mois, DTO unifié `get_event_dto()`. |
-| `CGT_Cal_ICS_Service` | `includes/class-cgt-cal-ics-service.php` | Global | Interception `template_redirect` pour `?cgt_ics=event&id=X[&cgt_occ=YYYY-MM-DD]` et `?cgt_ics=feed[&type=slug]` au format RFC 5545 (`RRULE` ou `VEVENT` individuels si balises dynamiques). |
+| `CGT_Cal_ICS_Service` | `includes/class-cgt-cal-ics-service.php` | Global | Interception `template_redirect` pour `?cgt_ics=event&id=X[&occurrence=YYYY-MM-DD]` et `?cgt_ics=feed[&type=slug]` au format RFC 5545 (`RRULE` + `EXDATE` ou `VEVENT` individuels si balises dynamiques). |
 | `CGT_Cal_Frontend` | `includes/class-cgt-cal-frontend.php` | Global | Shortcodes `[cgt_calendar]` et `[cgt_upcoming_events]`, hooks `cgt-wp-theme`, surcharge `template_include`, chargement conditionnel CSS/JS (`defer`), `<dialog>` modale par `occurrence_id`. |
 | `CGT_Cal_SEO` | `includes/class-cgt-cal-seo.php` | Global | Injection JSON-LD `https://schema.org` `@type: Event` dans `wp_head` et résolution des balises dynamiques dans `<title>` / `single_post_title`. |
 | `CGT_Cal_Push_Service` | `includes/push/class-cgt-cal-push-service.php` | Global | Enregistrement/désactivation terminaux (`token_hash` SHA-256), planification `WP-Cron` (`cgt_cal_dispatch_push_job`), verrou transient 2 min, routage topics (`all` + slugs). |
 | `CGT_Cal_Push_FCM` | `includes/push/class-cgt-cal-push-fcm.php` | Global | Authentification OAuth2 Google par JWT RS256 signé OpenSSL, cache transient 55 min, envoi HTTP v1 (`android.notification.channel_id = 'cgt_events'`), remontée `invalid_hashes`. |
 | `CGT_Cal_Push_Webhook` | `includes/push/class-cgt-cal-push-webhook.php` | Global | Envoi JSON groupé vers relais souverain avec en-têtes `X-CGT-Event: push_dispatch` et `X-CGT-Signature: sha256=...`. |
-| `CGT_Cal_REST_Events_Controller` | `includes/rest/class-cgt-cal-rest-events-controller.php` | Global | Contrôleur `WP_REST_Controller` pour `/manifest`, `/events`, `/events/sync`, `/events/{id}` (avec `?occ=`), `/types`. |
+| `CGT_Cal_REST_Events_Controller` | `includes/rest/class-cgt-cal-rest-events-controller.php` | Global | Contrôleur `WP_REST_Controller` pour `/manifest`, `/events`, `/events/sync`, `/events/{id}` (avec `?occurrence=` / `?occ=`), `/types`. |
 | `CGT_Cal_REST_Push_Controller` | `includes/rest/class-cgt-cal-rest-push-controller.php` | Global | Contrôleur `WP_REST_Controller` pour `/push/register`, `/push/unregister`, `/push/send` + contrôle `X-CGT-App-Key` & rate-limit 30/10 min. |
 | `CGT_Cal_Admin_List` | `includes/admin/class-cgt-cal-admin-list.php` | `is_admin()` | Vues rapides (*À venir*, *Passés*, *Avec inscriptions*), filtres type/public, colonnes triables via jointure `cgt_cal_index`, badges Sondages & Récurrence, action *Dupliquer* 1-clic. |
 | `CGT_Cal_Admin_Metabox` | `includes/admin/class-cgt-cal-admin-metabox.php` | `is_admin()` | Métabox unifiée 6 sections : dates, récurrence + année d'origine + pilules + aperçu JS, lieux 1-clic, tract `wp.media`, pont Sondages 3 modes, Push mobile. |
@@ -211,7 +211,7 @@ Maintenue en temps réel par `CGT_Cal_Post_Type::sync_event_index()` sur `save_p
   - **Term meta :** `_cgt_cal_type_color` (couleur hexadécimale, défaut `'#d20012'`).
   - **7 termes seedés à l'activation** *(uniquement si la taxonomie est vide)* : `greve-manifestation` (`#d20012`), `assemblee-generale` (`#a8000e`), `reunion-syndicale` (`#1e3a8a`), `formation-syndicale` (`#0f766e`), `action-rassemblement` (`#b91c1c`), `convivialite-repas` (`#b45309`), `congres-instance` (`#334155`).
 
-#### Les 22 clés `post_meta` déclarées sur `cgt_event` (`register_post_meta` REST)
+#### Les 25 clés `post_meta` déclarées sur `cgt_event` (`register_post_meta` REST)
 
 Toutes les métadonnées ci-dessous ont `single => true`, `show_in_rest => true`, et `auth_callback` restreint à `current_user_can('edit_posts')` ([`CGT_Cal_Post_Type::register_meta_fields()`](../includes/class-cgt-cal-post-type.php#L126-L186)) :
 
@@ -225,6 +225,8 @@ Toutes les métadonnées ci-dessous ont `single => true`, `show_in_rest => true`
 | `_cgt_cal_recurrence_freq` | `string` | `sanitize_text_field` | `'none'` (défaut), `'weekly'`, `'monthly'`, `'yearly'`. |
 | `_cgt_cal_recurrence_interval` | `integer` | `absint` | Intervalle de répétition (`1..99`, défaut `1`). |
 | `_cgt_cal_recurrence_until` | `string` | `sanitize_text_field` | Date de fin de récurrence optionnelle `YYYY-MM-DD` (ou `''`). |
+| `_cgt_cal_recurrence_count` | `integer` | `absint` | Nombre maximal d'occurrences (`0..500`, `0` = illimité ; ignoré si `_cgt_cal_recurrence_until` est renseigné). |
+| `_cgt_cal_recurrence_exdates` | `string` | `sanitize_text_field` | Dates exclues (`EXDATE`) au format `YYYY-MM-DD` séparées par virgules (ex. `'2026-07-14, 2026-08-15'`). |
 | `_cgt_cal_origin_year` | `integer` | `absint` | Année d'origine sur 4 chiffres (`1000..2999`, optionnel ; fallback sur l'année de début). |
 | `_cgt_cal_location_name` | `string` | `sanitize_text_field` | Nom court du lieu (ex. `'Allées de Villote'`). |
 | `_cgt_cal_location_address` | `string` | `sanitize_text_field` | Adresse postale complète. |
@@ -362,6 +364,8 @@ Ce schéma est l'unique contrat de sortie utilisé par les gabarits front (`rend
     "freq": "none",
     "interval": 1,
     "until": "",
+    "count": 0,
+    "exdates": [],
     "origin_year": 2026,
     "occurrence_date": "2026-11-26",
     "occurrence_id": "145-20261126",
