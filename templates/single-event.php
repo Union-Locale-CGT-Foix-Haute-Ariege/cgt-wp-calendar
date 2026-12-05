@@ -13,11 +13,12 @@ get_header();
 
 while ( have_posts() ) :
 	the_post();
-	$event_id      = get_the_ID();
-	$cgt_cal_event = CGT_Cal_Event_Service::get_event_dto( $event_id );
-	$calendar_url  = CGT_Cal_Settings::get_calendar_url();
-	$share_url     = get_permalink( $event_id );
-	$share_txt     = get_the_title( $event_id );
+	$event_id       = get_the_ID();
+	$cgt_cal_event  = CGT_Cal_Frontend::get_requested_event_dto( (int) $event_id );
+	$calendar_url   = CGT_Cal_Settings::get_calendar_url();
+	$share_url      = is_array( $cgt_cal_event ) && ! empty( $cgt_cal_event['url'] ) ? (string) $cgt_cal_event['url'] : (string) get_permalink( $event_id );
+	$resolved_title = is_array( $cgt_cal_event ) && '' !== (string) $cgt_cal_event['title'] ? (string) $cgt_cal_event['title'] : get_the_title( $event_id );
+	$share_txt      = $resolved_title;
 	?>
 	<section class="cgt-page-hero">
 		<div class="cgt-container">
@@ -26,9 +27,9 @@ while ( have_posts() ) :
 				<span aria-hidden="true">/</span>
 				<a href="<?php echo esc_url( $calendar_url ); ?>"><?php esc_html_e( 'Calendrier', 'cgt-wp-calendar' ); ?></a>
 				<span aria-hidden="true">/</span>
-				<span><?php the_title(); ?></span>
+				<span><?php echo esc_html( $resolved_title ); ?></span>
 			</nav>
-			<h1 class="cgt-page-hero__title"><?php the_title(); ?></h1>
+			<h1 class="cgt-page-hero__title"><?php echo esc_html( $resolved_title ); ?></h1>
 		</div>
 	</section>
 

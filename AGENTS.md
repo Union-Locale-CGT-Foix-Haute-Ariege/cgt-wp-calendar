@@ -3,7 +3,13 @@
 **Projet :** Agenda militant de l'Union Locale CGT Foix Haute-Ariège (`https://cgt-fha.fr/`)
 **Dépôt GitHub officiel :** `https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-calendar.git`
 **Thème compagnon :** `cgt-wp-theme` (`https://github.com/Union-Locale-CGT-Foix-Haute-Ariege/cgt-wp-theme.git`)
-**Documentation Mobile & Push :** [docs/MOBILE_API_AND_PUSH.md](docs/MOBILE_API_AND_PUSH.md)
+**Documentation technique standardisée (`docs/`) :**
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Carte fichiers/classes, schéma SQL 3 tables, schémas JSON & diagrammes
+- [docs/HOOKS_AND_FILTERS.md](docs/HOOKS_AND_FILTERS.md) — Hooks, filtres, endpoints `admin-post`, WP-Cron & API PHP publique
+- [docs/API_REST_CONTRACT.md](docs/API_REST_CONTRACT.md) — Contrat REST complet `/wp-json/cgt-calendar/v1/*` & DTOs Kotlin
+- [docs/INTEGRATIONS_GUIDE.md](docs/INTEGRATIONS_GUIDE.md) — Interconnexion `cgt-wp-theme`, `cgt-wp-sondages`, `cgt-wp-mailer`, `cgt-mobile-app`, Nextcloud Talk
+- [docs/EVOLUTION_GUIDE.md](docs/EVOLUTION_GUIDE.md) — Ajout de champs/exports/connecteurs, migrations SQL & checklist release
+- [docs/MOBILE_API_AND_PUSH.md](docs/MOBILE_API_AND_PUSH.md) — Synthèse Mobile & Push (complétée par `API_REST_CONTRACT.md`)
 
 ---
 
@@ -19,8 +25,9 @@
    - Lire les réglages via `CGT_Cal_Settings::get_all()` (`wp_parse_args`).
    - Ne jamais écraser les évènements, inscriptions, terminaux Push ou réglages lors des mises à jour ou désactivations.
    - `uninstall.php` conserve les données par défaut sauf si `delete_data_on_uninstall === 1`.
-4. **Périmètre fonctionnel volontaire :**
-   - Pas de moteur de récurrence complexe (les permanences hebdomadaires restent gérées par le thème) : la recréation d'évènements répétitifs passe par le bouton **« Dupliquer » en 1 clic** dans `CGT_Cal_Admin_List`.
+4. **Périmètre fonctionnel :**
+   - Moteur de récurrence léger intégré (`CGT_Cal_Recurrence` : `none`, `weekly`, `monthly`, `yearly`, intervalle, fin optionnelle) + balises d'anniversaire dynamiques (`{anniv}`, `{anniv_f}`, `{ans}`, `{origine}`, `{annee}`) avec champ `_cgt_cal_origin_year`.
+   - Aucun module d'inscription interne : les inscriptions avancées sont déléguées nativement à `cgt-wp-sondages` (lecture seule / filtre `cgt_calendar_event_registration`, sans dépendance bloquante) ou à un lien externe libre.
    - Le champ `_cgt_cal_audience` (`public` | `syndique`) est **purement informatif** : tous les évènements publiés restent visibles publiquement sur le site et dans l'API REST.
 
 ---
@@ -29,22 +36,22 @@
 
 ### Couche Service partagée (Anti-dérive)
 Toute logique métier est centralisée dans `includes/` et partagée à l'identique par les gabarits front, l'admin et les contrôleurs REST (sans jamais appeler `rest_do_request()` en interne) :
-- `CGT_Cal_Event_Service` : conversion timezone site <-> UTC, requêtes rapides sur `cgt_cal_index`, amorçage groupé (`_prime_post_caches`, `update_meta_cache`, `update_object_term_cache`, 1 seule requête `SUM(guests_count)` — zéro N+1), cache Transient versionné par `cgt_cal_last_changed`, DTO normalisé unique.
-- `CGT_Cal_Registration_Service` : validation, rate-limiting par `ip_hash` salé, anti-doublon `(event_id, email)`, contrôle de capacité, alerte `wp_mail()`, export CSV UTF-8 BOM sécurisé contre l'injection de formules.
-- `CGT_Cal_ICS_Service` : génération RFC 5545 (`?cgt_ics=event&id=X` et `?cgt_ics=feed`).
+- `CGT_Cal_Recurrence` : récurrence légère (`weekly`/`monthly`/`yearly`), expansion d'occurrences dans une fenêtre, génération `RRULE`, et résolution des balises dynamiques (`{anniv}`, `{anniv_f}`, `{ans}`, `{origine}`, `{annee}`) avec protection `delta <= 0`.
+- `CGT_Cal_Event_Service` : conversion timezone site <-> UTC, requêtes rapides sur `cgt_cal_index`, expansion d'occurrences, pont natif `cgt-wp-sondages` en cascade (`cgt_calendar_event_registration` → `cgt_sondages_get_open_campaigns()` → lien externe), cache Transient versionné par `cgt_cal_last_changed`, DTO normalisé unique.
+- `CGT_Cal_ICS_Service` : génération RFC 5545 (`?cgt_ics=event&id=X[&cgt_occ=YYYY-MM-DD]` et `?cgt_ics=feed`) avec `RRULE` ou `VEVENT` individuels si balises dynamiques.
 - `CGT_Cal_Push_Service` : file asynchrone `WP-Cron` (`cgt_cal_dispatch_push_job`) avec verrou d'idempotence Transient, routage vers `CGT_Cal_Push_FCM` (JWT RS256 natif OpenSSL) et/ou `CGT_Cal_Push_Webhook` (signature `X-CGT-Signature: sha256=...`).
 
 ### Tables SQL personnalisées (`CGT_Cal_Activator`)
-1. `{$wpdb->prefix}cgt_cal_index` : index temporel des évènements (`post_id`, `start_utc`, `end_utc`, `is_all_day`, `audience`, `event_status`, `post_status`, `registration_enabled`, `updated_utc`).
-2. `{$wpdb->prefix}cgt_cal_registrations` : inscriptions internes (`id`, `event_id`, `full_name`, `email`, `phone`, `union_or_company`, `guests_count`, `notes`, `source`, `ip_hash`, `created_utc`).
-3. `{$wpdb->prefix}cgt_cal_push_devices` : terminaux mobiles (`id`, `token_hash` UNIQUE SHA-256, `push_token`, `provider`, `platform`, `topics`, `app_version`, `active`, `created_utc`, `last_seen_utc`).
-4. `{$wpdb->prefix}cgt_cal_push_logs` : journaux d'envoi Push (`id`, `event_id`, `notification_type`, `title`, `body`, `provider_summary`, `recipients_count`, `status`, `created_utc`, `sent_utc`).
+1. `{$wpdb->prefix}cgt_cal_index` : index temporel des évènements (`post_id`, `start_utc`, `end_utc`, `is_all_day`, `is_recurring`, `recurrence_end_utc`, `audience`, `event_status`, `post_status`, `registration_enabled`, `updated_utc`).
+2. `{$wpdb->prefix}cgt_cal_push_devices` : terminaux mobiles (`id`, `token_hash` UNIQUE SHA-256, `push_token`, `provider`, `platform`, `topics`, `app_version`, `active`, `created_utc`, `last_seen_utc`).
+3. `{$wpdb->prefix}cgt_cal_push_logs` : journaux d'envoi Push (`id`, `event_id`, `notification_type`, `title`, `body`, `provider_summary`, `recipients_count`, `status`, `created_utc`, `sent_utc`).
 
 ### Clés post-meta sur `cgt_event` (taxonomie `cgt_event_type`)
 - Dates & statut : `_cgt_cal_start`, `_cgt_cal_end`, `_cgt_cal_is_all_day`, `_cgt_cal_audience`, `_cgt_cal_status`
+- Récurrence & anniversaire : `_cgt_cal_recurrence_freq`, `_cgt_cal_recurrence_interval`, `_cgt_cal_recurrence_until`, `_cgt_cal_origin_year`
 - Lieu : `_cgt_cal_location_name`, `_cgt_cal_location_address`, `_cgt_cal_location_map_url`
 - Document/lien : `_cgt_cal_attachment_enabled`, `_cgt_cal_attachment_type`, `_cgt_cal_attachment_file_id`, `_cgt_cal_attachment_url`, `_cgt_cal_attachment_label`
-- Inscription : `_cgt_cal_reg_enabled`, `_cgt_cal_reg_mode`, `_cgt_cal_reg_external_url`, `_cgt_cal_reg_label`, `_cgt_cal_reg_max_seats`, `_cgt_cal_reg_deadline`, `_cgt_cal_reg_notify_email`
+- Inscription (pont `cgt-wp-sondages` / externe) : `_cgt_cal_reg_mode` (`auto`|`external`|`none`), `_cgt_cal_reg_campaign_id`, `_cgt_cal_reg_external_url`, `_cgt_cal_reg_label`
 - Push : `_cgt_cal_push_on_publish`, `_cgt_cal_push_last_sent`
 
 ---

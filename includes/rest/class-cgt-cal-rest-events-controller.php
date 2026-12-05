@@ -1,7 +1,7 @@
 <?php
 /**
- * Contrôleur REST dédié aux évènements, à la synchro différentielle mobile
- * et aux inscriptions depuis l'application Android / KMP.
+ * Contrôleur REST dédié aux évènements et à la synchro différentielle mobile
+ * pour l'application Android / KMP.
  *
  * Namespace : cgt-calendar/v1
  *
@@ -73,11 +73,18 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 			'/' . $this->rest_base . '/(?P<id>[\d]+)',
 			array(
 				'args'   => array(
-					'id' => array(
+					'id'  => array(
 						'description'       => 'Identifiant unique de l\'évènement.',
 						'type'              => 'integer',
 						'minimum'           => 1,
 						'sanitize_callback' => 'absint',
+						'validate_callback' => 'rest_validate_request_arg',
+					),
+					'occ' => array(
+						'description'       => 'Date d\'occurrence optionnelle (YYYY-MM-DD) pour un évènement récurrent.',
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
 						'validate_callback' => 'rest_validate_request_arg',
 					),
 				),
@@ -87,28 +94,6 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 					'permission_callback' => '__return_true',
 				),
 				'schema' => array( $this, 'get_public_item_schema' ),
-			)
-		);
-
-		register_rest_route(
-			$this->namespace,
-			'/' . $this->rest_base . '/(?P<id>[\d]+)/register',
-			array(
-				'args' => array(
-					'id' => array(
-						'description'       => 'Identifiant unique de l\'évènement.',
-						'type'              => 'integer',
-						'minimum'           => 1,
-						'sanitize_callback' => 'absint',
-						'validate_callback' => 'rest_validate_request_arg',
-					),
-				),
-				array(
-					'methods'             => WP_REST_Server::CREATABLE,
-					'callback'            => array( $this, 'register_participant' ),
-					'permission_callback' => '__return_true',
-					'args'                => $this->get_registration_args(),
-				),
 			)
 		);
 
@@ -214,13 +199,42 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 	}
 
 	/**
-	 * Retourne le détail d'un évènement unique.
+	 * Retourne le détail d'un évènement unique (avec résolution optionnelle d'une occurrence via `?occ=YYYY-MM-DD`).
 	 */
 	public function get_item( $request ) {
-		$id    = (int) $request->get_param( 'id' );
-		$event = CGT_Cal_Event_Service::get_event_dto( $id );
+		$id   = (int) $request->get_param( 'id' );
+		$post = get_post( $id );
+		if ( ! $post instanceof WP_Post || CGT_Cal_Post_Type::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status ) {
+			return new WP_Error(
+				'cgt_cal_event_not_found',
+				__( 'Évènement introuvable.', 'cgt-wp-calendar' ),
+				array( 'status' => 404 )
+			);
+		}
 
-		if ( null === $event || 'publish' !== get_post_status( $id ) ) {
+		$occ_start = null;
+		$occ_end   = null;
+		$occ_param = trim( (string) $request->get_param( 'occ' ) );
+		if ( '' !== $occ_param && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $occ_param ) ) {
+			$tz         = wp_timezone();
+			$base_dates = CGT_Cal_Event_Service::get_event_base_dates( $post, $tz );
+			$is_all_day = ! empty( get_post_meta( $id, '_cgt_cal_is_all_day', true ) );
+			$rec_config = CGT_Cal_Recurrence::get_recurrence_config( $id );
+			$resolved   = CGT_Cal_Recurrence::resolve_occurrence_for_date(
+				$base_dates['start'],
+				$base_dates['end'],
+				$rec_config,
+				$occ_param,
+				$is_all_day
+			);
+			if ( is_array( $resolved ) ) {
+				$occ_start = $resolved['start'];
+				$occ_end   = $resolved['end'];
+			}
+		}
+
+		$event = CGT_Cal_Event_Service::get_event_dto( $id, $occ_start, $occ_end );
+		if ( null === $event ) {
 			return new WP_Error(
 				'cgt_cal_event_not_found',
 				__( 'Évènement introuvable.', 'cgt-wp-calendar' ),
@@ -233,28 +247,6 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 		$response->add_link( 'alternate', (string) $event['url'] );
 
 		return $response;
-	}
-
-	/**
-	 * Enregistre une inscription participant provenant de l'application mobile.
-	 */
-	public function register_participant( WP_REST_Request $request ) {
-		$event_id = (int) $request->get_param( 'id' );
-		$payload  = array(
-			'full_name'        => $request->get_param( 'full_name' ),
-			'email'            => $request->get_param( 'email' ),
-			'phone'            => $request->get_param( 'phone' ),
-			'union_or_company' => $request->get_param( 'union_or_company' ),
-			'guests_count'     => $request->get_param( 'guests_count' ),
-			'notes'            => $request->get_param( 'notes' ),
-		);
-
-		$result = CGT_Cal_Registration_Service::register_participant( $event_id, $payload, 'mobile' );
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
-
-		return new WP_REST_Response( $result, 201 );
 	}
 
 	/**
@@ -401,6 +393,14 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 					'type'    => 'boolean',
 					'context' => array( 'view' ),
 				),
+				'registration'      => array(
+					'type'    => array( 'object', 'null' ),
+					'context' => array( 'view' ),
+				),
+				'recurrence'        => array(
+					'type'    => 'object',
+					'context' => array( 'view' ),
+				),
 				'updated_utc'       => array(
 					'type'    => 'string',
 					'format'  => 'date-time',
@@ -410,59 +410,5 @@ class CGT_Cal_REST_Events_Controller extends WP_REST_Controller {
 		);
 
 		return $this->schema;
-	}
-
-	/**
-	 * Arguments validés pour POST /events/{id}/register.
-	 *
-	 * @return array<string, array<string, mixed>>
-	 */
-	private function get_registration_args(): array {
-		return array(
-			'full_name'        => array(
-				'type'              => 'string',
-				'required'          => true,
-				'minLength'         => 2,
-				'maxLength'         => 190,
-				'sanitize_callback' => 'sanitize_text_field',
-				'validate_callback' => 'rest_validate_request_arg',
-			),
-			'email'            => array(
-				'type'              => 'string',
-				'format'            => 'email',
-				'required'          => true,
-				'sanitize_callback' => 'sanitize_email',
-				'validate_callback' => 'rest_validate_request_arg',
-			),
-			'phone'            => array(
-				'type'              => 'string',
-				'default'           => '',
-				'maxLength'         => 60,
-				'sanitize_callback' => 'sanitize_text_field',
-				'validate_callback' => 'rest_validate_request_arg',
-			),
-			'union_or_company' => array(
-				'type'              => 'string',
-				'default'           => '',
-				'maxLength'         => 190,
-				'sanitize_callback' => 'sanitize_text_field',
-				'validate_callback' => 'rest_validate_request_arg',
-			),
-			'guests_count'     => array(
-				'type'              => 'integer',
-				'default'           => 1,
-				'minimum'           => 1,
-				'maximum'           => 10,
-				'sanitize_callback' => 'absint',
-				'validate_callback' => 'rest_validate_request_arg',
-			),
-			'notes'            => array(
-				'type'              => 'string',
-				'default'           => '',
-				'maxLength'         => 1000,
-				'sanitize_callback' => 'sanitize_textarea_field',
-				'validate_callback' => 'rest_validate_request_arg',
-			),
-		);
 	}
 }

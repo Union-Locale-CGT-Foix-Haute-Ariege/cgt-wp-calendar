@@ -1,7 +1,7 @@
 <?php
 /**
  * Intégration front-office : shortcodes, hooks de cgt-wp-theme,
- * gabarits dédiés, chargement conditionnel des assets et AJAX d'inscription.
+ * gabarits dédiés et chargement conditionnel des assets.
  *
  * @package CGT_WP_Calendar
  */
@@ -32,10 +32,40 @@ class CGT_Cal_Frontend {
 
 		// Chargement conditionnel des styles/scripts uniquement quand nécessaire.
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'maybe_enqueue_assets_early' ) );
+	}
 
-		// Endpoints AJAX pour le mini-formulaire d'inscription intégré.
-		add_action( 'wp_ajax_cgt_cal_register', array( __CLASS__, 'ajax_register_participant' ) );
-		add_action( 'wp_ajax_nopriv_cgt_cal_register', array( __CLASS__, 'ajax_register_participant' ) );
+	/**
+	 * Retourne le DTO d'un évènement pour la page détail en tenant compte d'un éventuel `?cgt_occ=YYYY-MM-DD`.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public static function get_requested_event_dto( int $post_id ): ?array {
+		$post = get_post( $post_id );
+		if ( ! $post instanceof WP_Post || CGT_Cal_Post_Type::POST_TYPE !== $post->post_type ) {
+			return null;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$occ_raw = isset( $_GET['cgt_occ'] ) ? sanitize_text_field( wp_unslash( $_GET['cgt_occ'] ) ) : '';
+		if ( '' !== $occ_raw && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $occ_raw ) ) {
+			$tz         = wp_timezone();
+			$base_dates = CGT_Cal_Event_Service::get_event_base_dates( $post, $tz );
+			$is_all_day = ! empty( get_post_meta( $post_id, '_cgt_cal_is_all_day', true ) );
+			$rec_config = CGT_Cal_Recurrence::get_recurrence_config( $post_id );
+			$occ        = CGT_Cal_Recurrence::resolve_occurrence_for_date(
+				$base_dates['start'],
+				$base_dates['end'],
+				$rec_config,
+				$occ_raw,
+				$is_all_day
+			);
+
+			if ( is_array( $occ ) ) {
+				return CGT_Cal_Event_Service::get_event_dto( $post_id, $occ['start'], $occ['end'] );
+			}
+		}
+
+		return CGT_Cal_Event_Service::get_event_dto( $post_id );
 	}
 
 	/**
@@ -95,15 +125,10 @@ class CGT_Cal_Frontend {
 			'cgt-cal-frontend',
 			'window.cgtCalFront = ' . wp_json_encode(
 				array(
-					'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 					'restUrl' => esc_url_raw( rest_url( 'cgt-calendar/v1/' ) ),
-					'nonce'   => wp_create_nonce( 'cgt_cal_register_nonce' ),
 					'i18n'    => array(
-						'sending'        => 'Envoi en cours…',
-						'copied'         => 'Lien copié !',
-						'noMatch'        => 'Aucun évènement ne correspond à vos filtres sur cette période.',
-						'errorGeneric'   => 'Une erreur est survenue. Merci de réessayer.',
-						'seatsRemaining' => 'place(s) restante(s)',
+						'copied'  => 'Lien copié !',
+						'noMatch' => 'Aucun évènement ne correspond à vos filtres sur cette période.',
 					),
 				)
 			) . ';',
@@ -519,11 +544,12 @@ class CGT_Cal_Frontend {
 
 		$fallback_color = (string) ( $event['cover_image']['fallback_color'] ?? '#d20012' );
 		$status_code    = (string) ( $event['status']['code'] ?? 'scheduled' );
+		$occ_id         = (string) ( $event['recurrence']['occurrence_id'] ?? $event['id'] );
 		?>
 		<article
 			class="cgt-cal-card <?php echo 'cancelled' === $status_code ? 'is-cancelled' : ''; ?>"
 			data-cgt-cal-card
-			data-event-id="<?php echo (int) $event['id']; ?>"
+			data-event-id="<?php echo esc_attr( $occ_id ); ?>"
 			data-types="<?php echo esc_attr( implode( ',', $type_slugs ) ); ?>"
 			data-audience="<?php echo esc_attr( (string) $event['audience']['code'] ); ?>"
 			data-search="<?php echo esc_attr( $search_blob ); ?>"
@@ -564,7 +590,7 @@ class CGT_Cal_Frontend {
 					<a
 						href="<?php echo esc_url( (string) $event['url'] ); ?>"
 						class="cgt-cal-card__link"
-						data-cgt-cal-open="<?php echo (int) $event['id']; ?>"
+						data-cgt-cal-open="<?php echo esc_attr( $occ_id ); ?>"
 					>
 						<?php echo esc_html( (string) $event['title'] ); ?>
 					</a>
@@ -615,9 +641,9 @@ class CGT_Cal_Frontend {
 	 * @param array<string, mixed> $event DTO évènement.
 	 */
 	public static function render_vignette_template_tag( array $event ): void {
-		$event_id = (int) $event['id'];
-		echo '<template id="cgt-cal-vignette-' . $event_id . '">';
-		$cgt_cal_event = $event;
+		$occ_id = (string) ( $event['recurrence']['occurrence_id'] ?? $event['id'] );
+		echo '<template id="cgt-cal-vignette-' . esc_attr( $occ_id ) . '">';
+		$cgt_cal_event    = $event;
 		$cgt_cal_in_modal = true;
 		include CGT_CAL_PATH . 'templates/partials/event-vignette.php';
 		echo '</template>';
@@ -641,47 +667,6 @@ class CGT_Cal_Frontend {
 			</div>
 		</dialog>
 		<?php
-	}
-
-	/**
-	 * Traite la soumission AJAX du mini-formulaire d'inscription intégré.
-	 */
-	public static function ajax_register_participant(): void {
-		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
-		if ( ! wp_verify_nonce( $nonce, 'cgt_cal_register_nonce' ) ) {
-			wp_send_json_error(
-				array( 'message' => __( 'Session expirée. Veuillez recharger la page.', 'cgt-wp-calendar' ) ),
-				403
-			);
-		}
-
-		// Honeypot anti-robot : doit impérativement rester vide.
-		$honeypot = isset( $_POST['cgt_cal_website'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['cgt_cal_website'] ) ) ) : '';
-		if ( '' !== $honeypot ) {
-			wp_send_json_error(
-				array( 'message' => __( 'Soumission rejetée.', 'cgt-wp-calendar' ) ),
-				400
-			);
-		}
-
-		$event_id = isset( $_POST['event_id'] ) ? absint( wp_unslash( $_POST['event_id'] ) ) : 0;
-		$payload  = array(
-			'full_name'        => isset( $_POST['full_name'] ) ? sanitize_text_field( wp_unslash( $_POST['full_name'] ) ) : '',
-			'email'            => isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '',
-			'phone'            => isset( $_POST['phone'] ) ? sanitize_text_field( wp_unslash( $_POST['phone'] ) ) : '',
-			'union_or_company' => isset( $_POST['union_or_company'] ) ? sanitize_text_field( wp_unslash( $_POST['union_or_company'] ) ) : '',
-			'guests_count'     => isset( $_POST['guests_count'] ) ? absint( wp_unslash( $_POST['guests_count'] ) ) : 1,
-			'notes'            => isset( $_POST['notes'] ) ? sanitize_textarea_field( wp_unslash( $_POST['notes'] ) ) : '',
-		);
-
-		$result = CGT_Cal_Registration_Service::register_participant( $event_id, $payload, 'web' );
-		if ( is_wp_error( $result ) ) {
-			$data   = $result->get_error_data();
-			$status = is_array( $data ) && isset( $data['status'] ) ? (int) $data['status'] : 400;
-			wp_send_json_error( array( 'message' => $result->get_error_message() ), $status );
-		}
-
-		wp_send_json_success( $result, 201 );
 	}
 
 	/**

@@ -124,6 +124,10 @@
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.cgt-cal-mb-grid--four {
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .cgt-cal-mb-grid--dates {
 	grid-template-columns: 1fr 1fr auto;
 	align-items: end;
@@ -175,6 +179,10 @@
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 8px;
+}
+
+.cgt-cal-radio-cards--three {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .cgt-cal-radio-card {
@@ -242,15 +250,80 @@
 	font-size: 12px;
 }
 
-.cgt-cal-reg-summary-bar {
+.cgt-cal-reg-summary-bar,
+.cgt-cal-sondages-linked-card {
 	grid-column: 1 / -1;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 8px 12px;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 10px 12px;
+	background: #ecfdf5;
+	border: 1px solid #a7f3d0;
+	border-radius: 6px;
+}
+
+.cgt-cal-sondages-notice {
+	margin: 0;
+	padding: 10px 12px;
+	background: #fffbeb;
+	border: 1px solid #fde68a;
+	border-radius: 6px;
+	color: #92400e;
+	font-size: 12.5px;
+}
+
+.cgt-cal-tag-pills-bar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin-top: 12px;
+}
+
+.cgt-cal-tag-pill {
+	display: inline-flex !important;
+	align-items: center;
+	gap: 4px;
+	border-radius: 999px !important;
+	padding: 2px 10px !important;
+}
+
+.cgt-cal-tag-pill code {
+	background: transparent;
+	padding: 0;
+	font-weight: 700;
+	color: #d20012;
+}
+
+.cgt-cal-tag-pill small {
+	color: #64748b;
+	font-size: 11px;
+}
+
+.cgt-cal-anniv-preview {
 	background: #ffffff;
 	border: 1px solid #cbd5e1;
-	border-radius: 6px;
+	border-left: 4px solid #1c1e21;
+	border-radius: 8px;
+	padding: 10px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.cgt-cal-anniv-preview__kicker {
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: #475569;
+}
+
+.cgt-cal-anniv-preview__title {
+	font-size: 14px;
+	color: #1c1e21;
 }
 
 .cgt-cal-push-preview {
@@ -352,9 +425,11 @@
 @media (max-width: 960px) {
 	.cgt-cal-mb-grid--two,
 	.cgt-cal-mb-grid--three,
+	.cgt-cal-mb-grid--four,
 	.cgt-cal-mb-grid--dates,
 	.cgt-cal-kpi-grid,
-	.cgt-cal-radio-cards {
+	.cgt-cal-radio-cards,
+	.cgt-cal-radio-cards--three {
 		grid-template-columns: 1fr;
 	}
 }

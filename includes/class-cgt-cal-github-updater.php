@@ -202,8 +202,8 @@ class CGT_Cal_GitHub_Updater {
 			'download_link' => $download_url,
 			'trunk'         => $download_url,
 			'sections'      => array(
-				'description'  => '<p>Extension calendrier rapide et souveraine conçue pour le site de l\'Union Locale CGT Foix Haute-Ariège : affichage en colonnes par mois, vignette détaillée avec tract PDF et inscription hybride, export .ics, API REST et notifications Push pour l\'application mobile.</p>',
-				'installation' => '<p>Les mises à jour sont récupérées directement depuis <strong>GitHub Releases</strong> (dépôt officiel de l\'Union Locale) sans perte de données ni écrasement des évènements, inscriptions ou réglages.</p>',
+				'description'  => '<p>Extension calendrier rapide et souveraine conçue pour le site de l\'Union Locale CGT Foix Haute-Ariège : affichage en colonnes par mois, vignette détaillée avec tract PDF, récurrence & balises d\'anniversaire dynamiques, pont natif cgt-wp-sondages, export .ics, API REST et notifications Push pour l\'application mobile.</p>',
+				'installation' => '<p>Les mises à jour sont récupérées directement depuis <strong>GitHub Releases</strong> (dépôt officiel de l\'Union Locale) sans perte de données ni écrasement des évènements, terminaux Push ou réglages.</p>',
 				'changelog'    => self::format_release_notes_html( $release ),
 			),
 		);

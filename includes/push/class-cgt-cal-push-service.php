@@ -190,6 +190,14 @@ class CGT_Cal_Push_Service {
 		$title = '' !== trim( $custom_title ) ? sanitize_text_field( $custom_title ) : strtr( $title_tpl, $replacements );
 		$body  = '' !== trim( $custom_body ) ? sanitize_text_field( $custom_body ) : strtr( $body_tpl, $replacements );
 
+		// Résolution des balises d'anniversaire dynamiques même dans un titre/message personnalisé.
+		$occ_year    = (int) substr( (string) $event['start_local'], 0, 4 );
+		$origin_year = (int) ( $event['recurrence']['origin_year'] ?? $occ_year );
+		if ( $occ_year > 0 && $origin_year > 0 ) {
+			$title = CGT_Cal_Recurrence::resolve_tags( $title, $occ_year, $origin_year, true );
+			$body  = CGT_Cal_Recurrence::resolve_tags( $body, $occ_year, $origin_year, true );
+		}
+
 		if ( 'cancelled' === $type ) {
 			$title = 'ANNULÉ — ' . (string) $event['title'];
 		} elseif ( 'reminder' === $type && '' === trim( $custom_title ) ) {

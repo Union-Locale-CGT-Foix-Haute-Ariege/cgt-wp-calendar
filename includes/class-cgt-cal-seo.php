@@ -12,10 +12,52 @@ if ( ! defined( 'ABSPATH' ) ) {
 class CGT_Cal_SEO {
 
 	/**
-	 * Enregistre l'injection JSON-LD sur les fiches d'évènements.
+	 * Enregistre l'injection JSON-LD et la résolution du titre SEO sur les fiches d'évènements.
 	 */
 	public static function init(): void {
 		add_action( 'wp_head', array( __CLASS__, 'render_event_json_ld' ), 20 );
+		add_filter( 'document_title_parts', array( __CLASS__, 'filter_document_title_parts' ), 20 );
+		add_filter( 'single_post_title', array( __CLASS__, 'filter_single_post_title' ), 20, 2 );
+	}
+
+	/**
+	 * Résout les balises dynamiques d'anniversaire dans la balise <title> sur single-event.
+	 *
+	 * @param array<string, string> $parts Parties du titre WordPress.
+	 * @return array<string, string>
+	 */
+	public static function filter_document_title_parts( array $parts ): array {
+		if ( ! is_singular( CGT_Cal_Post_Type::POST_TYPE ) ) {
+			return $parts;
+		}
+
+		$post_id = get_queried_object_id();
+		if ( $post_id <= 0 ) {
+			return $parts;
+		}
+
+		$event = CGT_Cal_Frontend::get_requested_event_dto( $post_id );
+		if ( is_array( $event ) && '' !== (string) $event['title'] ) {
+			$parts['title'] = (string) $event['title'];
+		}
+
+		return $parts;
+	}
+
+	/**
+	 * Résout les balises dynamiques d'anniversaire dans single_post_title() (fils d'Ariane / SEO).
+	 *
+	 * @param string      $title Titre brut.
+	 * @param WP_Post|int $post  Post courant.
+	 */
+	public static function filter_single_post_title( string $title, $post = null ): string {
+		$post_obj = $post instanceof WP_Post ? $post : ( is_numeric( $post ) ? get_post( (int) $post ) : get_queried_object() );
+		if ( ! $post_obj instanceof WP_Post || CGT_Cal_Post_Type::POST_TYPE !== $post_obj->post_type ) {
+			return $title;
+		}
+
+		$event = CGT_Cal_Frontend::get_requested_event_dto( (int) $post_obj->ID );
+		return ( is_array( $event ) && '' !== (string) $event['title'] ) ? (string) $event['title'] : $title;
 	}
 
 	/**
@@ -31,7 +73,7 @@ class CGT_Cal_SEO {
 			return;
 		}
 
-		$event = CGT_Cal_Event_Service::get_event_dto( $post_id );
+		$event = CGT_Cal_Frontend::get_requested_event_dto( $post_id );
 		if ( null === $event ) {
 			return;
 		}

@@ -34,6 +34,12 @@ class CGT_Cal_Post_Type {
 		add_action( 'edited_' . self::TAXONOMY, array( __CLASS__, 'bump_cache_generation' ) );
 		add_action( 'delete_' . self::TAXONOMY, array( __CLASS__, 'bump_cache_generation' ) );
 
+		// Invalidation temps réel si cgt-wp-sondages est actif (aucune dépendance bloquante).
+		add_action( 'cgt_sondages_campaign_saved', array( __CLASS__, 'on_sondages_campaign_saved' ), 10, 2 );
+		add_action( 'cgt_sondages_after_submission', array( __CLASS__, 'bump_cache_generation' ) );
+		add_action( 'cgt_sondages_after_submission_update', array( __CLASS__, 'bump_cache_generation' ) );
+		add_action( 'cgt_sondages_after_submission_cancel', array( __CLASS__, 'bump_cache_generation' ) );
+
 		// Champs couleur sur la taxonomie cgt_event_type dans l'admin.
 		if ( is_admin() ) {
 			add_action( self::TAXONOMY . '_add_form_fields', array( __CLASS__, 'render_add_type_color_field' ) );
@@ -129,6 +135,8 @@ class CGT_Cal_Post_Type {
 			'_cgt_cal_end',
 			'_cgt_cal_audience',
 			'_cgt_cal_status',
+			'_cgt_cal_recurrence_freq',
+			'_cgt_cal_recurrence_until',
 			'_cgt_cal_location_name',
 			'_cgt_cal_location_address',
 			'_cgt_cal_location_map_url',
@@ -138,8 +146,6 @@ class CGT_Cal_Post_Type {
 			'_cgt_cal_reg_mode',
 			'_cgt_cal_reg_external_url',
 			'_cgt_cal_reg_label',
-			'_cgt_cal_reg_deadline',
-			'_cgt_cal_reg_notify_email',
 			'_cgt_cal_push_last_sent',
 		);
 
@@ -161,10 +167,11 @@ class CGT_Cal_Post_Type {
 
 		$int_keys = array(
 			'_cgt_cal_is_all_day',
+			'_cgt_cal_recurrence_interval',
+			'_cgt_cal_origin_year',
 			'_cgt_cal_attachment_enabled',
 			'_cgt_cal_attachment_file_id',
-			'_cgt_cal_reg_enabled',
-			'_cgt_cal_reg_max_seats',
+			'_cgt_cal_reg_campaign_id',
 			'_cgt_cal_push_on_publish',
 		);
 
@@ -305,26 +312,71 @@ class CGT_Cal_Post_Type {
 			$event_status = 'scheduled';
 		}
 
-		$is_all_day  = ! empty( get_post_meta( $post_id, '_cgt_cal_is_all_day', true ) ) ? 1 : 0;
-		$reg_enabled = ! empty( get_post_meta( $post_id, '_cgt_cal_reg_enabled', true ) ) ? 1 : 0;
-		$updated_utc = gmdate( 'Y-m-d H:i:s' );
+		$is_all_day         = ! empty( get_post_meta( $post_id, '_cgt_cal_is_all_day', true ) ) ? 1 : 0;
+		$rec_config         = CGT_Cal_Recurrence::get_recurrence_config( $post_id );
+		$is_recurring       = ! empty( $rec_config['is_recurring'] ) ? 1 : 0;
+		$recurrence_end_utc = ( 1 === $is_recurring && '' !== $rec_config['until'] )
+			? CGT_Cal_Event_Service::local_to_utc( $rec_config['until'] . ' 23:59:59' )
+			: null;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->replace(
-			$table,
-			array(
-				'post_id'              => $post_id,
-				'start_utc'            => $start_utc,
-				'end_utc'              => $end_utc,
-				'is_all_day'           => $is_all_day,
-				'audience'             => $audience,
-				'event_status'         => $event_status,
-				'post_status'          => (string) $post->post_status,
-				'registration_enabled' => $reg_enabled,
-				'updated_utc'          => $updated_utc,
-			),
-			array( '%d', '%s', '%s', '%d', '%s', '%s', '%s', '%d', '%s' )
-		);
+		$resolved_reg = CGT_Cal_Event_Service::resolve_registration_for_event( $post_id );
+		$reg_enabled  = ( is_array( $resolved_reg ) && ! empty( $resolved_reg['enabled'] ) ) ? 1 : 0;
+		$updated_utc  = gmdate( 'Y-m-d H:i:s' );
+
+		if ( null === $recurrence_end_utc ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->query(
+				$wpdb->prepare(
+					"REPLACE INTO {$table} (post_id, start_utc, end_utc, is_all_day, is_recurring, recurrence_end_utc, audience, event_status, post_status, registration_enabled, updated_utc)
+					VALUES (%d, %s, %s, %d, %d, NULL, %s, %s, %s, %d, %s)",
+					$post_id,
+					$start_utc,
+					$end_utc,
+					$is_all_day,
+					$is_recurring,
+					$audience,
+					$event_status,
+					(string) $post->post_status,
+					$reg_enabled,
+					$updated_utc
+				)
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->replace(
+				$table,
+				array(
+					'post_id'              => $post_id,
+					'start_utc'            => $start_utc,
+					'end_utc'              => $end_utc,
+					'is_all_day'           => $is_all_day,
+					'is_recurring'         => $is_recurring,
+					'recurrence_end_utc'   => $recurrence_end_utc,
+					'audience'             => $audience,
+					'event_status'         => $event_status,
+					'post_status'          => (string) $post->post_status,
+					'registration_enabled' => $reg_enabled,
+					'updated_utc'          => $updated_utc,
+				),
+				array( '%d', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%d', '%s' )
+			);
+		}
+	}
+
+	/**
+	 * Synchronise l'index d'un évènement lorsqu'une campagne cgt-wp-sondages liée est enregistrée.
+	 *
+	 * @param int                  $saved_id ID de la campagne sauvegardée.
+	 * @param array<string, mixed> $record   Données de la campagne.
+	 */
+	public static function on_sondages_campaign_saved( $saved_id = 0, $record = array() ): void {
+		CGT_Cal_Event_Service::reset_runtime_caches();
+
+		if ( is_array( $record ) && ! empty( $record['calendar_event_id'] ) ) {
+			self::sync_event_index( absint( $record['calendar_event_id'] ) );
+		}
+
+		self::bump_cache_generation();
 	}
 
 	/**

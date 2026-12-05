@@ -1,7 +1,6 @@
 <?php
 /**
  * Sous-pages d'administration de l'extension :
- * - Inscriptions & Export CSV
  * - Appli Mobile & Notifications Push
  * - Réglages généraux en onglets
  *
@@ -21,27 +20,16 @@ class CGT_Cal_Admin_Pages {
 	 */
 	public static function init(): void {
 		add_action( 'admin_menu', array( __CLASS__, 'register_menus' ) );
-		add_action( 'admin_post_cgt_cal_export_csv', array( __CLASS__, 'handle_export_csv' ) );
-		add_action( 'admin_post_cgt_cal_delete_registration', array( __CLASS__, 'handle_delete_registration' ) );
 		add_action( 'admin_post_cgt_cal_save_settings', array( __CLASS__, 'handle_save_settings' ) );
 		add_action( 'admin_post_cgt_cal_send_test_push', array( __CLASS__, 'handle_send_test_push' ) );
 		add_action( 'admin_post_cgt_cal_rebuild_index', array( __CLASS__, 'handle_rebuild_index' ) );
 	}
 
 	/**
-	 * Ajoute les 3 sous-pages sous « Calendrier ».
+	 * Ajoute les 2 sous-pages sous « Calendrier ».
 	 */
 	public static function register_menus(): void {
 		$parent = 'edit.php?post_type=' . CGT_Cal_Post_Type::POST_TYPE;
-
-		add_submenu_page(
-			$parent,
-			__( 'Inscriptions aux évènements', 'cgt-wp-calendar' ),
-			__( 'Inscriptions', 'cgt-wp-calendar' ),
-			'edit_posts',
-			'cgt-cal-registrations',
-			array( __CLASS__, 'render_registrations_page' )
-		);
 
 		add_submenu_page(
 			$parent,
@@ -60,109 +48,6 @@ class CGT_Cal_Admin_Pages {
 			'cgt-cal-settings',
 			array( __CLASS__, 'render_settings_page' )
 		);
-	}
-
-	/**
-	 * Page d'administration : Inscriptions & Export CSV.
-	 */
-	public static function render_registrations_page(): void {
-		if ( ! current_user_can( 'edit_posts' ) ) {
-			wp_die( esc_html__( 'Accès refusé.', 'cgt-wp-calendar' ) );
-		}
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$selected_event = isset( $_GET['event_id'] ) ? absint( wp_unslash( $_GET['event_id'] ) ) : 0;
-		$events_list    = get_posts(
-			array(
-				'post_type'      => CGT_Cal_Post_Type::POST_TYPE,
-				'post_status'    => array( 'publish', 'future', 'draft', 'private' ),
-				'posts_per_page' => 200,
-				'orderby'        => 'date',
-				'order'          => 'DESC',
-			)
-		);
-
-		$rows    = CGT_Cal_Registration_Service::get_registrations( $selected_event, 500, 0 );
-		$csv_url = wp_nonce_url(
-			admin_url( 'admin-post.php?action=cgt_cal_export_csv&event_id=' . $selected_event ),
-			'cgt_cal_export_csv_' . $selected_event
-		);
-		?>
-		<div class="wrap cgt-cal-admin-wrap">
-			<h1><?php esc_html_e( 'Inscriptions aux évènements', 'cgt-wp-calendar' ); ?></h1>
-
-			<div class="cgt-cal-admin-bar">
-				<form method="get" action="<?php echo esc_url( admin_url( 'edit.php' ) ); ?>" class="cgt-cal-admin-inline-form">
-					<input type="hidden" name="post_type" value="<?php echo esc_attr( CGT_Cal_Post_Type::POST_TYPE ); ?>" />
-					<input type="hidden" name="page" value="cgt-cal-registrations" />
-					<label for="cgt_cal_reg_event_filter"><?php esc_html_e( 'Filtrer par évènement :', 'cgt-wp-calendar' ); ?></label>
-					<select name="event_id" id="cgt_cal_reg_event_filter">
-						<option value="0"><?php esc_html_e( 'Tous les évènements', 'cgt-wp-calendar' ); ?></option>
-						<?php foreach ( $events_list as $ev_post ) : ?>
-							<option value="<?php echo (int) $ev_post->ID; ?>" <?php selected( $selected_event, (int) $ev_post->ID ); ?>>
-								<?php echo esc_html( $ev_post->post_title ); ?>
-							</option>
-						<?php endforeach; ?>
-					</select>
-					<button type="submit" class="button"><?php esc_html_e( 'Filtrer', 'cgt-wp-calendar' ); ?></button>
-				</form>
-
-				<a href="<?php echo esc_url( $csv_url ); ?>" class="button button-primary">
-					⬇ <?php esc_html_e( 'Exporter en CSV (Excel / LibreOffice)', 'cgt-wp-calendar' ); ?>
-				</a>
-			</div>
-
-			<table class="wp-list-table widefat fixed striped">
-				<thead>
-					<tr>
-						<th><?php esc_html_e( 'Évènement', 'cgt-wp-calendar' ); ?></th>
-						<th><?php esc_html_e( 'Nom et prénom', 'cgt-wp-calendar' ); ?></th>
-						<th><?php esc_html_e( 'E-mail', 'cgt-wp-calendar' ); ?></th>
-						<th><?php esc_html_e( 'Téléphone', 'cgt-wp-calendar' ); ?></th>
-						<th><?php esc_html_e( 'Syndicat / Entreprise', 'cgt-wp-calendar' ); ?></th>
-						<th style="width: 70px;"><?php esc_html_e( 'Places', 'cgt-wp-calendar' ); ?></th>
-						<th><?php esc_html_e( 'Précisions', 'cgt-wp-calendar' ); ?></th>
-						<th style="width: 75px;"><?php esc_html_e( 'Source', 'cgt-wp-calendar' ); ?></th>
-						<th><?php esc_html_e( 'Date', 'cgt-wp-calendar' ); ?></th>
-						<th style="width: 90px;"><?php esc_html_e( 'Action', 'cgt-wp-calendar' ); ?></th>
-					</tr>
-				</thead>
-				<tbody>
-					<?php if ( empty( $rows ) ) : ?>
-						<tr>
-							<td colspan="10"><?php esc_html_e( 'Aucune inscription enregistrée pour le moment.', 'cgt-wp-calendar' ); ?></td>
-						</tr>
-					<?php else : ?>
-						<?php foreach ( $rows as $row ) : ?>
-							<?php
-							$eid     = (int) $row['event_id'];
-							$del_url = wp_nonce_url(
-								admin_url( 'admin-post.php?action=cgt_cal_delete_registration&reg_id=' . (int) $row['id'] . '&event_id=' . $selected_event ),
-								'cgt_cal_del_reg_' . (int) $row['id']
-							);
-							?>
-							<tr>
-								<td><strong><a href="<?php echo esc_url( admin_url( 'post.php?action=edit&post=' . $eid ) ); ?>"><?php echo esc_html( get_the_title( $eid ) ); ?></a></strong></td>
-								<td><?php echo esc_html( (string) $row['full_name'] ); ?></td>
-								<td><a href="<?php echo esc_url( 'mailto:' . $row['email'] ); ?>"><?php echo esc_html( (string) $row['email'] ); ?></a></td>
-								<td><?php echo esc_html( (string) $row['phone'] ); ?></td>
-								<td><?php echo esc_html( (string) $row['union_or_company'] ); ?></td>
-								<td><strong><?php echo (int) $row['guests_count']; ?></strong></td>
-								<td><?php echo esc_html( (string) ( $row['notes'] ?? '' ) ); ?></td>
-								<td><span class="cgt-cal-admin-pill cgt-cal-admin-pill--light"><?php echo esc_html( strtoupper( (string) $row['source'] ) ); ?></span></td>
-								<td><?php echo esc_html( CGT_Cal_Event_Service::utc_to_local( (string) $row['created_utc'] ) ); ?></td>
-								<td>
-									<a href="<?php echo esc_url( $del_url ); ?>" class="button-link-delete" onclick="return confirm('Supprimer cette inscription ?');">
-										<?php esc_html_e( 'Supprimer', 'cgt-wp-calendar' ); ?>
-									</a>
-								</td>
-							</tr>
-						<?php endforeach; ?>
-					<?php endif; ?>
-				</tbody>
-			</table>
-		</div>
-		<?php
 	}
 
 	/**
@@ -617,7 +502,7 @@ class CGT_Cal_Admin_Pages {
 							<td>
 								<label>
 									<input type="checkbox" name="delete_data_on_uninstall" value="1" <?php checked( ! empty( $opts['delete_data_on_uninstall'] ) ); ?> />
-									<?php esc_html_e( 'Supprimer définitivement les évènements, inscriptions et tables SQL lors de la suppression de l\'extension (décoché par sécurité)', 'cgt-wp-calendar' ); ?>
+									<?php esc_html_e( 'Supprimer définitivement les évènements et tables SQL lors de la suppression de l\'extension (décoché par sécurité)', 'cgt-wp-calendar' ); ?>
 								</label>
 							</td>
 						</tr>
@@ -637,38 +522,6 @@ class CGT_Cal_Admin_Pages {
 			</form>
 		</div>
 		<?php
-	}
-
-	/**
-	 * Gère l'export CSV sécurisé des inscriptions.
-	 */
-	public static function handle_export_csv(): void {
-		if ( ! current_user_can( 'edit_posts' ) ) {
-			wp_die( esc_html__( 'Accès refusé.', 'cgt-wp-calendar' ) );
-		}
-		$event_id = isset( $_GET['event_id'] ) ? absint( wp_unslash( $_GET['event_id'] ) ) : 0;
-		check_admin_referer( 'cgt_cal_export_csv_' . $event_id );
-
-		CGT_Cal_Registration_Service::stream_csv_export( $event_id );
-	}
-
-	/**
-	 * Supprime une inscription depuis la page admin.
-	 */
-	public static function handle_delete_registration(): void {
-		if ( ! current_user_can( 'edit_posts' ) ) {
-			wp_die( esc_html__( 'Accès refusé.', 'cgt-wp-calendar' ) );
-		}
-		$reg_id   = isset( $_GET['reg_id'] ) ? absint( wp_unslash( $_GET['reg_id'] ) ) : 0;
-		$event_id = isset( $_GET['event_id'] ) ? absint( wp_unslash( $_GET['event_id'] ) ) : 0;
-		check_admin_referer( 'cgt_cal_del_reg_' . $reg_id );
-
-		if ( $reg_id > 0 ) {
-			CGT_Cal_Registration_Service::delete_registration( $reg_id );
-		}
-
-		wp_safe_redirect( admin_url( 'edit.php?post_type=' . CGT_Cal_Post_Type::POST_TYPE . '&page=cgt-cal-registrations&event_id=' . $event_id ) );
-		exit;
 	}
 
 	/**

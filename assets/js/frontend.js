@@ -1,7 +1,6 @@
 /**
  * Scripts Front-office Vanilla ES6 — Extension cgt-wp-calendar
- * Filtrage instantané, vue colonnes/liste, modale vignette accessible,
- * formulaire d'inscription AJAX et copie de lien.
+ * Filtrage instantané, vue colonnes/liste, modale vignette accessible et copie de lien.
  */
 (function () {
 	'use strict';
@@ -26,114 +25,6 @@
 	let lastTrigger = null;
 
 	/**
-	 * Initialise les boutons et formulaires d'inscription dans un conteneur donné (modale ou page unitaire).
-	 */
-	const bindVignetteInteractions = (root) => {
-		if (!root) {
-			return;
-		}
-
-		root.querySelectorAll('[data-cgt-cal-reg-toggle]').forEach((btn) => {
-			if (btn.dataset.cgtBound === '1') {
-				return;
-			}
-			btn.dataset.cgtBound = '1';
-
-			btn.addEventListener('click', () => {
-				const wrap = btn.closest('.cgt-cal-reg-internal');
-				const form = wrap ? wrap.querySelector('[data-cgt-cal-reg-form]') : null;
-				if (!form) {
-					return;
-				}
-				const isHidden = form.hasAttribute('hidden');
-				if (isHidden) {
-					form.removeAttribute('hidden');
-					btn.setAttribute('aria-expanded', 'true');
-					const firstInput = form.querySelector('input[name="full_name"]');
-					if (firstInput) {
-						firstInput.focus();
-					}
-				} else {
-					form.setAttribute('hidden', '');
-					btn.setAttribute('aria-expanded', 'false');
-				}
-			});
-		});
-
-		root.querySelectorAll('[data-cgt-cal-reg-form]').forEach((form) => {
-			if (form.dataset.cgtBound === '1') {
-				return;
-			}
-			form.dataset.cgtBound = '1';
-
-			form.addEventListener('submit', async (event) => {
-				event.preventDefault();
-
-				const feedback = form.querySelector('[data-cgt-cal-reg-feedback]');
-				const submitBtn = form.querySelector('button[type="submit"]');
-				const originalBtnText = submitBtn ? submitBtn.textContent : '';
-
-				if (!cfg.ajaxUrl || !cfg.nonce) {
-					return;
-				}
-
-				if (feedback) {
-					feedback.className = 'cgt-cal-reg-feedback';
-					feedback.textContent = '';
-				}
-				if (submitBtn) {
-					submitBtn.disabled = true;
-					submitBtn.textContent = i18n.sending || 'Envoi en cours…';
-				}
-
-				try {
-					const formData = new FormData(form);
-					formData.append('action', 'cgt_cal_register');
-					formData.append('nonce', cfg.nonce);
-
-					const response = await fetch(cfg.ajaxUrl, {
-						method: 'POST',
-						body: formData,
-						credentials: 'same-origin',
-					});
-
-					const json = await response.json();
-					if (json && json.success) {
-						if (feedback) {
-							feedback.className = 'cgt-cal-reg-feedback is-success';
-							feedback.textContent = (json.data && json.data.message) ? json.data.message : 'Inscription enregistrée.';
-						}
-
-						const wrap = form.closest('.cgt-cal-reg-internal');
-						const seatsEl = wrap ? wrap.querySelector('[data-cgt-cal-seats]') : null;
-						if (seatsEl && json.data && typeof json.data.remaining_seats === 'number') {
-							seatsEl.textContent = json.data.remaining_seats + ' ' + (i18n.seatsRemaining || 'place(s) restante(s)');
-						}
-
-						form.reset();
-					} else {
-						const errMsg = (json && json.data && json.data.message) ? json.data.message : (i18n.errorGeneric || 'Erreur.');
-						if (feedback) {
-							feedback.className = 'cgt-cal-reg-feedback is-error';
-							feedback.textContent = errMsg;
-						}
-					}
-				} catch (err) {
-					if (feedback) {
-						feedback.className = 'cgt-cal-reg-feedback is-error';
-						feedback.textContent = i18n.errorGeneric || 'Erreur réseau.';
-					}
-				} finally {
-					if (submitBtn) {
-						submitBtn.disabled = false;
-						submitBtn.textContent = originalBtnText;
-					}
-				}
-			});
-		});
-	};
-
-	/**
 	 * Ouvre la vignette complète dans la modale native <dialog>.
 	 */
 	const openEventModal = (eventId, triggerEl) => {
@@ -147,7 +38,6 @@
 
 		lastTrigger = triggerEl || null;
 		modalBody.replaceChildren(tpl.content.cloneNode(true));
-		bindVignetteInteractions(modalBody);
 
 		if (typeof modal.showModal === 'function') {
 			modal.showModal();
@@ -327,9 +217,6 @@
 			applyFilters();
 		}
 	});
-
-	/* Vignette rendue directement sur single-event.php */
-	bindVignetteInteractions(document);
 
 	/* Bouton Copier le lien sur single-event.php */
 	document.querySelectorAll('[data-cgt-cal-copy-url]').forEach((btn) => {

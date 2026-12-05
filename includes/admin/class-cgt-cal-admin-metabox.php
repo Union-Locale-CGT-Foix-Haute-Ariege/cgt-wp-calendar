@@ -1,10 +1,13 @@
 <?php
 /**
  * Métabox unifiée de saisie rapide d'un évènement syndical :
- * dates, public visé, lieux favoris en 1 clic, tract PDF/lien, inscription hybride et Push mobile.
+ * dates, récurrence & balises d'anniversaire dynamiques, public visé, lieux favoris en 1 clic,
+ * tract PDF/lien, pont natif cgt-wp-sondages (3 modes) et Push mobile.
  *
  * @package CGT_WP_Calendar
  */
+
+declare(strict_types=1);
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -25,7 +28,7 @@ class CGT_Cal_Admin_Metabox {
 	 * Charge les scripts/styles admin strictement sur les écrans liés à cgt_event.
 	 */
 	public static function enqueue_admin_assets( string $hook_suffix ): void {
-		$screen = get_current_screen();
+		$screen        = get_current_screen();
 		$is_cal_screen = ( $screen instanceof WP_Screen && CGT_Cal_Post_Type::POST_TYPE === $screen->post_type )
 			|| false !== strpos( $hook_suffix, 'cgt-cal-' );
 
@@ -74,7 +77,7 @@ class CGT_Cal_Admin_Metabox {
 	}
 
 	/**
-	 * Affiche la métabox structurée en 5 blocs logiques.
+	 * Affiche la métabox structurée en 6 blocs logiques.
 	 */
 	public static function render_meta_box( WP_Post $post ): void {
 		wp_nonce_field( 'cgt_cal_save_event_meta', 'cgt_cal_metabox_nonce' );
@@ -96,6 +99,12 @@ class CGT_Cal_Admin_Metabox {
 		$status     = (string) get_post_meta( $post_id, '_cgt_cal_status', true );
 		$status     = in_array( $status, array( 'scheduled', 'postponed', 'cancelled' ), true ) ? $status : 'scheduled';
 
+		$rec_config   = CGT_Cal_Recurrence::get_recurrence_config( $post_id );
+		$rec_freq     = (string) $rec_config['freq'];
+		$rec_interval = (int) $rec_config['interval'];
+		$rec_until    = (string) $rec_config['until'];
+		$origin_year  = (int) $rec_config['origin_year'];
+
 		$loc_name    = (string) get_post_meta( $post_id, '_cgt_cal_location_name', true );
 		$loc_address = (string) get_post_meta( $post_id, '_cgt_cal_location_address', true );
 		$loc_map_url = (string) get_post_meta( $post_id, '_cgt_cal_location_map_url', true );
@@ -109,16 +118,25 @@ class CGT_Cal_Admin_Metabox {
 		$att_label   = (string) get_post_meta( $post_id, '_cgt_cal_attachment_label', true );
 		$att_fname   = $att_file_id > 0 ? basename( (string) get_attached_file( $att_file_id ) ) : '';
 
-		$reg_enabled  = ! empty( get_post_meta( $post_id, '_cgt_cal_reg_enabled', true ) );
-		$reg_mode     = (string) get_post_meta( $post_id, '_cgt_cal_reg_mode', true );
-		$reg_mode     = 'external' === $reg_mode ? 'external' : 'internal';
-		$reg_ext_url  = (string) get_post_meta( $post_id, '_cgt_cal_reg_external_url', true );
-		$reg_label    = (string) get_post_meta( $post_id, '_cgt_cal_reg_label', true );
-		$reg_max      = absint( get_post_meta( $post_id, '_cgt_cal_reg_max_seats', true ) );
-		$reg_deadline = (string) get_post_meta( $post_id, '_cgt_cal_reg_deadline', true );
-		$reg_dl_val   = '' !== $reg_deadline ? str_replace( ' ', 'T', substr( $reg_deadline, 0, 16 ) ) : '';
-		$reg_notify   = (string) get_post_meta( $post_id, '_cgt_cal_reg_notify_email', true );
-		$seats_taken  = $post_id > 0 ? CGT_Cal_Registration_Service::count_seats_taken( $post_id ) : 0;
+		// Inscription (3 modes : auto / external / none).
+		$reg_mode        = sanitize_key( (string) get_post_meta( $post_id, '_cgt_cal_reg_mode', true ) );
+		$reg_mode        = in_array( $reg_mode, array( 'auto', 'external', 'none' ), true ) ? $reg_mode : 'auto';
+		$reg_campaign_id = absint( get_post_meta( $post_id, '_cgt_cal_reg_campaign_id', true ) );
+		$reg_ext_url     = (string) get_post_meta( $post_id, '_cgt_cal_reg_external_url', true );
+		$reg_label       = (string) get_post_meta( $post_id, '_cgt_cal_reg_label', true );
+
+		$sondages_active      = function_exists( 'cgt_sondages_get_open_campaigns' ) || has_filter( 'cgt_calendar_event_registration' );
+		$linked_registration  = $post_id > 0 ? apply_filters( 'cgt_calendar_event_registration', null, $post_id ) : null;
+		$has_linked_campaign  = is_array( $linked_registration ) && ! empty( $linked_registration['enabled'] );
+		$open_campaigns       = function_exists( 'cgt_sondages_get_open_campaigns' ) ? CGT_Cal_Event_Service::get_sondages_open_campaigns() : array();
+		$sondages_create_url  = self::get_sondages_create_url();
+		$selected_in_open     = false;
+		foreach ( $open_campaigns as $oc ) {
+			if ( is_array( $oc ) && (int) ( $oc['id'] ?? 0 ) === $reg_campaign_id ) {
+				$selected_in_open = true;
+				break;
+			}
+		}
 
 		$push_enabled_global = ! empty( CGT_Cal_Settings::get( 'push_enabled', 0 ) );
 		$push_on_publish     = ! empty( get_post_meta( $post_id, '_cgt_cal_push_on_publish', true ) );
@@ -182,9 +200,80 @@ class CGT_Cal_Admin_Metabox {
 				</div>
 			</section>
 
-			<!-- 2. LIEU -->
+			<!-- 2. RÉCURRENCE & BALISES D'ANNIVERSAIRE DYNAMIQUES -->
 			<section class="cgt-cal-mb-section">
-				<h3 class="cgt-cal-mb-title">2. <?php esc_html_e( 'Lieu du rendez-vous', 'cgt-wp-calendar' ); ?></h3>
+				<h3 class="cgt-cal-mb-title">2. <?php esc_html_e( 'Récurrence & balises d\'anniversaire dynamiques', 'cgt-wp-calendar' ); ?></h3>
+
+				<div class="cgt-cal-mb-grid cgt-cal-mb-grid--four">
+					<div class="cgt-cal-mb-field">
+						<label for="cgt_cal_recurrence_freq"><?php esc_html_e( 'Fréquence de répétition', 'cgt-wp-calendar' ); ?></label>
+						<select id="cgt_cal_recurrence_freq" name="cgt_cal_recurrence_freq" data-cgt-cal-rec-freq>
+							<option value="none" <?php selected( $rec_freq, 'none' ); ?>><?php esc_html_e( 'Aucune (évènement ponctuel)', 'cgt-wp-calendar' ); ?></option>
+							<option value="weekly" <?php selected( $rec_freq, 'weekly' ); ?>><?php esc_html_e( 'Hebdomadaire', 'cgt-wp-calendar' ); ?></option>
+							<option value="monthly" <?php selected( $rec_freq, 'monthly' ); ?>><?php esc_html_e( 'Mensuelle', 'cgt-wp-calendar' ); ?></option>
+							<option value="yearly" <?php selected( $rec_freq, 'yearly' ); ?>><?php esc_html_e( 'Annuelle', 'cgt-wp-calendar' ); ?></option>
+						</select>
+					</div>
+
+					<div class="cgt-cal-mb-field" data-cgt-cal-rec-extra <?php echo 'none' === $rec_freq ? 'hidden' : ''; ?>>
+						<label for="cgt_cal_recurrence_interval"><?php esc_html_e( 'Intervalle (tous les N…)', 'cgt-wp-calendar' ); ?></label>
+						<input type="number" id="cgt_cal_recurrence_interval" name="cgt_cal_recurrence_interval" min="1" max="99" value="<?php echo (int) $rec_interval; ?>" />
+					</div>
+
+					<div class="cgt-cal-mb-field" data-cgt-cal-rec-extra <?php echo 'none' === $rec_freq ? 'hidden' : ''; ?>>
+						<label for="cgt_cal_recurrence_until"><?php esc_html_e( 'Fin de récurrence (optionnel)', 'cgt-wp-calendar' ); ?></label>
+						<input type="date" id="cgt_cal_recurrence_until" name="cgt_cal_recurrence_until" value="<?php echo esc_attr( $rec_until ); ?>" />
+					</div>
+
+					<div class="cgt-cal-mb-field">
+						<label for="cgt_cal_origin_year"><?php esc_html_e( 'Année d\'origine (optionnel)', 'cgt-wp-calendar' ); ?></label>
+						<input
+							type="number"
+							id="cgt_cal_origin_year"
+							name="cgt_cal_origin_year"
+							min="1000"
+							max="2999"
+							step="1"
+							value="<?php echo $origin_year > 0 ? (int) $origin_year : ''; ?>"
+							placeholder="<?php esc_attr_e( 'Ex : 1961 (défaut : année début)', 'cgt-wp-calendar' ); ?>"
+						/>
+					</div>
+				</div>
+
+				<div class="cgt-cal-tag-pills-bar">
+					<span class="cgt-cal-presets-label"><?php esc_html_e( 'Balises rapides :', 'cgt-wp-calendar' ); ?></span>
+					<button type="button" class="button button-small cgt-cal-tag-pill" data-cgt-cal-insert-tag="{anniv}" title="<?php esc_attr_e( 'Ordinal masculin : 1er, 2e, 65e…', 'cgt-wp-calendar' ); ?>">
+						<code>{anniv}</code> <small>1er, 65e</small>
+					</button>
+					<button type="button" class="button button-small cgt-cal-tag-pill" data-cgt-cal-insert-tag="{anniv_f}" title="<?php esc_attr_e( 'Ordinal féminin : 1re, 2e, 65e…', 'cgt-wp-calendar' ); ?>">
+						<code>{anniv_f}</code> <small>1re, 65e</small>
+					</button>
+					<button type="button" class="button button-small cgt-cal-tag-pill" data-cgt-cal-insert-tag="{ans}" title="<?php esc_attr_e( 'Nombre d\'années brut : 1, 2, 65…', 'cgt-wp-calendar' ); ?>">
+						<code>{ans}</code> <small>65</small>
+					</button>
+					<button type="button" class="button button-small cgt-cal-tag-pill" data-cgt-cal-insert-tag="{origine}" title="<?php esc_attr_e( 'Année d\'origine (ex : 1961)', 'cgt-wp-calendar' ); ?>">
+						<code>{origine}</code> <small>1961</small>
+					</button>
+					<button type="button" class="button button-small cgt-cal-tag-pill" data-cgt-cal-insert-tag="{annee}" title="<?php esc_attr_e( 'Année de l\'occurrence affichée', 'cgt-wp-calendar' ); ?>">
+						<code>{annee}</code> <small><?php echo esc_html( wp_date( 'Y' ) ); ?></small>
+					</button>
+				</div>
+				<p class="description" style="margin: 4px 0 10px;">
+					<?php esc_html_e( 'Utilisables dans le titre, l\'extrait et la description. Si l\'année d\'origine est vide, l\'année de début est utilisée. Si l\'écart ≤ 0, les balises d\'âge sont masquées proprement.', 'cgt-wp-calendar' ); ?>
+				</p>
+
+				<div class="cgt-cal-anniv-preview" data-cgt-cal-anniv-preview>
+					<span class="cgt-cal-anniv-preview__kicker">
+						✨ <?php esc_html_e( 'Aperçu du titre calculé — prochaine occurrence', 'cgt-wp-calendar' ); ?>
+						(<span data-cgt-cal-anniv-next-date>—</span>)
+					</span>
+					<strong class="cgt-cal-anniv-preview__title" data-cgt-cal-anniv-title></strong>
+				</div>
+			</section>
+
+			<!-- 3. LIEU -->
+			<section class="cgt-cal-mb-section">
+				<h3 class="cgt-cal-mb-title">3. <?php esc_html_e( 'Lieu du rendez-vous', 'cgt-wp-calendar' ); ?></h3>
 
 				<?php if ( ! empty( $presets ) ) : ?>
 					<div class="cgt-cal-presets-bar">
@@ -217,10 +306,10 @@ class CGT_Cal_Admin_Metabox {
 				</div>
 			</section>
 
-			<!-- 3. DOCUMENT JOINT OU LIEN -->
+			<!-- 4. DOCUMENT JOINT OU LIEN -->
 			<section class="cgt-cal-mb-section">
 				<div class="cgt-cal-mb-section-head">
-					<h3 class="cgt-cal-mb-title">3. <?php esc_html_e( 'Document joint (Tract) ou Lien externe', 'cgt-wp-calendar' ); ?></h3>
+					<h3 class="cgt-cal-mb-title">4. <?php esc_html_e( 'Document joint (Tract) ou Lien externe', 'cgt-wp-calendar' ); ?></h3>
 					<label class="cgt-cal-switch-label">
 						<input type="checkbox" name="cgt_cal_attachment_enabled" value="1" <?php checked( $att_enabled ); ?> data-cgt-cal-toggle="cgt_cal_att_panel" />
 						<span><?php esc_html_e( 'Activer l\'encart document / lien', 'cgt-wp-calendar' ); ?></span>
@@ -269,69 +358,137 @@ class CGT_Cal_Admin_Metabox {
 				</div>
 			</section>
 
-			<!-- 4. INSCRIPTIONS -->
+			<!-- 5. INSCRIPTIONS (PONT NATIF CGT-WP-SONDAGES / LIEN EXTERNE / AUCUNE) -->
 			<section class="cgt-cal-mb-section">
-				<div class="cgt-cal-mb-section-head">
-					<h3 class="cgt-cal-mb-title">4. <?php esc_html_e( 'Inscriptions & Réservations', 'cgt-wp-calendar' ); ?></h3>
-					<label class="cgt-cal-switch-label">
-						<input type="checkbox" name="cgt_cal_reg_enabled" value="1" <?php checked( $reg_enabled ); ?> data-cgt-cal-toggle="cgt_cal_reg_panel" />
-						<span><?php esc_html_e( 'Activer le bouton « S\'inscrire »', 'cgt-wp-calendar' ); ?></span>
+				<h3 class="cgt-cal-mb-title">5. <?php esc_html_e( 'Inscriptions & Réservations', 'cgt-wp-calendar' ); ?></h3>
+
+				<div class="cgt-cal-radio-cards cgt-cal-radio-cards--three">
+					<label class="cgt-cal-radio-card">
+						<input type="radio" name="cgt_cal_reg_mode" value="auto" <?php checked( $reg_mode, 'auto' ); ?> data-cgt-cal-radio-group="reg_mode" />
+						<span>
+							<strong><?php esc_html_e( 'Automatique / cgt-wp-sondages', 'cgt-wp-calendar' ); ?></strong>
+							<small><?php esc_html_e( 'Campagne liée ou sélectionnée (proches, menus, liste d\'attente)', 'cgt-wp-calendar' ); ?></small>
+						</span>
+					</label>
+					<label class="cgt-cal-radio-card">
+						<input type="radio" name="cgt_cal_reg_mode" value="external" <?php checked( $reg_mode, 'external' ); ?> data-cgt-cal-radio-group="reg_mode" />
+						<span>
+							<strong><?php esc_html_e( 'Lien externe libre', 'cgt-wp-calendar' ); ?></strong>
+							<small><?php esc_html_e( 'URL manuelle, Framaforms, mailto: ou téléphone', 'cgt-wp-calendar' ); ?></small>
+						</span>
+					</label>
+					<label class="cgt-cal-radio-card">
+						<input type="radio" name="cgt_cal_reg_mode" value="none" <?php checked( $reg_mode, 'none' ); ?> data-cgt-cal-radio-group="reg_mode" />
+						<span>
+							<strong><?php esc_html_e( 'Aucune inscription', 'cgt-wp-calendar' ); ?></strong>
+							<small><?php esc_html_e( 'Masque le bouton d\'inscription pour cet évènement', 'cgt-wp-calendar' ); ?></small>
+						</span>
 					</label>
 				</div>
 
-				<div id="cgt_cal_reg_panel" class="cgt-cal-mb-collapsible" <?php echo $reg_enabled ? '' : 'hidden'; ?>>
-					<div class="cgt-cal-mb-inline-radios">
-						<label>
-							<input type="radio" name="cgt_cal_reg_mode" value="internal" <?php checked( $reg_mode, 'internal' ); ?> data-cgt-cal-radio-group="reg_mode" />
-							<?php esc_html_e( 'Formulaire intégré (stocké dans WP + Export CSV + Appli mobile)', 'cgt-wp-calendar' ); ?>
-						</label>
-						<label>
-							<input type="radio" name="cgt_cal_reg_mode" value="external" <?php checked( $reg_mode, 'external' ); ?> data-cgt-cal-radio-group="reg_mode" />
-							<?php esc_html_e( 'Lien externe / mailto / cgt-wp-forms', 'cgt-wp-calendar' ); ?>
-						</label>
-					</div>
+				<!-- Panneau Mode A : Automatique / cgt-wp-sondages -->
+				<div class="cgt-cal-mb-collapsible" data-cgt-cal-radio-panel="reg_mode:auto" <?php echo 'auto' === $reg_mode ? '' : 'hidden'; ?>>
+					<?php if ( $has_linked_campaign ) : ?>
+						<?php
+						$linked_title = (string) ( $linked_registration['campaign_title'] ?? $linked_registration['label'] ?? 'Campagne liée' );
+						$linked_url   = (string) ( $linked_registration['registration_url'] ?? $linked_registration['external_url'] ?? '' );
+						$linked_reg   = (int) ( $linked_registration['registered_count'] ?? 0 );
+						$linked_max   = (int) ( $linked_registration['max_seats'] ?? 0 );
+						$linked_open  = ! empty( $linked_registration['is_open'] );
+						?>
+						<div class="cgt-cal-sondages-linked-card">
+							<div>
+								<strong>✅ <?php esc_html_e( 'Campagne cgt-wp-sondages liée automatiquement :', 'cgt-wp-calendar' ); ?></strong>
+								<span><?php echo esc_html( $linked_title ); ?></span>
+								<span class="cgt-cal-state <?php echo $linked_open ? 'cgt-cal-state--upcoming' : 'cgt-cal-state--past'; ?>">
+									<?php echo $linked_open ? esc_html__( 'Ouverte', 'cgt-wp-calendar' ) : esc_html__( 'Close / complète', 'cgt-wp-calendar' ); ?>
+								</span>
+								<?php if ( $linked_max > 0 ) : ?>
+									<span class="cgt-cal-muted">
+										(<?php printf( esc_html__( '%1$d / %2$d place(s) réservée(s)', 'cgt-wp-calendar' ), $linked_reg, $linked_max ); ?>)
+									</span>
+								<?php elseif ( $linked_reg > 0 ) : ?>
+									<span class="cgt-cal-muted">
+										(<?php printf( esc_html__( '%d inscrit(s)', 'cgt-wp-calendar' ), $linked_reg ); ?>)
+									</span>
+								<?php endif; ?>
+							</div>
+							<?php if ( '' !== $linked_url ) : ?>
+								<a href="<?php echo esc_url( $linked_url ); ?>" class="button button-small" target="_blank" rel="noopener noreferrer">
+									<?php esc_html_e( 'Voir le formulaire ↗', 'cgt-wp-calendar' ); ?>
+								</a>
+							<?php endif; ?>
+						</div>
+					<?php endif; ?>
 
-					<div class="cgt-cal-mb-grid cgt-cal-mb-grid--two" style="margin-top: 12px;">
-						<div class="cgt-cal-mb-field">
-							<label for="cgt_cal_reg_label"><?php esc_html_e( 'Texte du bouton', 'cgt-wp-calendar' ); ?></label>
-							<input type="text" id="cgt_cal_reg_label" name="cgt_cal_reg_label" value="<?php echo esc_attr( $reg_label ); ?>" placeholder="Ex : S'inscrire au repas / Réserver une place" />
-						</div>
+					<?php if ( $sondages_active && function_exists( 'cgt_sondages_get_open_campaigns' ) ) : ?>
+						<div class="cgt-cal-mb-grid cgt-cal-mb-grid--two" style="margin-top: 10px; align-items: end;">
+							<div class="cgt-cal-mb-field">
+								<label for="cgt_cal_reg_campaign_id"><?php esc_html_e( 'Ou sélectionner une campagne ouverte (lecture seule)', 'cgt-wp-calendar' ); ?></label>
+								<select id="cgt_cal_reg_campaign_id" name="cgt_cal_reg_campaign_id">
+									<option value="0"><?php esc_html_e( '— Détection automatique uniquement (liaison définie dans Sondages & Inscriptions) —', 'cgt-wp-calendar' ); ?></option>
+									<?php foreach ( $open_campaigns as $camp ) : ?>
+										<?php
+										if ( ! is_array( $camp ) || empty( $camp['id'] ) ) {
+											continue;
+										}
+										$cid       = (int) $camp['id'];
+										$ctitle    = (string) ( $camp['title'] ?? ( 'Campagne #' . $cid ) );
+										$cmode     = (string) ( $camp['mode'] ?? 'inscription' );
+										$crem      = array_key_exists( 'remaining_seats', $camp ) ? $camp['remaining_seats'] : null;
+										$cinfo     = null !== $crem ? sprintf( '%s — %d place(s) rest.', $cmode, (int) $crem ) : $cmode;
+										?>
+										<option value="<?php echo $cid; ?>" <?php selected( $reg_campaign_id, $cid ); ?>>
+											<?php echo esc_html( $ctitle . ' (' . $cinfo . ')' ); ?>
+										</option>
+									<?php endforeach; ?>
+									<?php if ( $reg_campaign_id > 0 && ! $selected_in_open ) : ?>
+										<option value="<?php echo (int) $reg_campaign_id; ?>" selected>
+											<?php printf( esc_html__( 'Campagne #%d (actuellement close ou non publique)', 'cgt-wp-calendar' ), (int) $reg_campaign_id ); ?>
+										</option>
+									<?php endif; ?>
+								</select>
+							</div>
 
-						<div class="cgt-cal-mb-field" data-cgt-cal-radio-panel="reg_mode:external" <?php echo 'external' === $reg_mode ? '' : 'hidden'; ?>>
-							<label for="cgt_cal_reg_external_url"><?php esc_html_e( 'URL ou adresse e-mail (mailto:)', 'cgt-wp-calendar' ); ?></label>
-							<input type="text" id="cgt_cal_reg_external_url" name="cgt_cal_reg_external_url" value="<?php echo esc_attr( $reg_ext_url ); ?>" placeholder="https://cgt-fha.fr/inscription/ ou mailto:union-locale@cgt-fha.fr" />
-						</div>
-					</div>
-
-					<div class="cgt-cal-mb-grid cgt-cal-mb-grid--three" style="margin-top: 12px;" data-cgt-cal-radio-panel="reg_mode:internal" <?php echo 'internal' === $reg_mode ? '' : 'hidden'; ?>>
-						<div class="cgt-cal-mb-field">
-							<label for="cgt_cal_reg_max_seats"><?php esc_html_e( 'Places maximum (0 = illimité)', 'cgt-wp-calendar' ); ?></label>
-							<input type="number" id="cgt_cal_reg_max_seats" name="cgt_cal_reg_max_seats" min="0" value="<?php echo (int) $reg_max; ?>" />
-						</div>
-						<div class="cgt-cal-mb-field">
-							<label for="cgt_cal_reg_deadline"><?php esc_html_e( 'Date limite d\'inscription', 'cgt-wp-calendar' ); ?></label>
-							<input type="datetime-local" id="cgt_cal_reg_deadline" name="cgt_cal_reg_deadline" value="<?php echo esc_attr( $reg_dl_val ); ?>" />
-						</div>
-						<div class="cgt-cal-mb-field">
-							<label for="cgt_cal_reg_notify_email"><?php esc_html_e( 'E-mail d\'alerte à chaque inscription', 'cgt-wp-calendar' ); ?></label>
-							<input type="email" id="cgt_cal_reg_notify_email" name="cgt_cal_reg_notify_email" value="<?php echo esc_attr( $reg_notify ); ?>" placeholder="union-locale@cgt-fha.fr" />
-						</div>
-
-						<?php if ( $post_id > 0 && $seats_taken > 0 ) : ?>
-							<div class="cgt-cal-reg-summary-bar">
-								<strong><?php printf( esc_html__( '%d place(s) déjà réservée(s).', 'cgt-wp-calendar' ), (int) $seats_taken ); ?></strong>
-								<a href="<?php echo esc_url( admin_url( 'edit.php?post_type=' . CGT_Cal_Post_Type::POST_TYPE . '&page=cgt-cal-registrations&event_id=' . $post_id ) ); ?>">
-									<?php esc_html_e( 'Voir la liste & exporter en CSV →', 'cgt-wp-calendar' ); ?>
+							<div class="cgt-cal-mb-field">
+								<a href="<?php echo esc_url( $sondages_create_url ); ?>" class="button button-secondary">
+									+ <?php esc_html_e( 'Créer une campagne dans Sondages & Inscriptions ↗', 'cgt-wp-calendar' ); ?>
 								</a>
 							</div>
-						<?php endif; ?>
+						</div>
+					<?php else : ?>
+						<input type="hidden" name="cgt_cal_reg_campaign_id" value="<?php echo (int) $reg_campaign_id; ?>" />
+						<p class="cgt-cal-sondages-notice">
+							<?php esc_html_e( 'L\'extension « cgt-wp-sondages » n\'est pas active actuellement. Aucune erreur n\'est générée : dès son activation, les campagnes liées à cet évènement apparaîtront automatiquement ici. Vous pouvez aussi choisir le mode « Lien externe libre ».', 'cgt-wp-calendar' ); ?>
+						</p>
+					<?php endif; ?>
+				</div>
+
+				<!-- Panneau Mode B : Lien externe libre -->
+				<div class="cgt-cal-mb-collapsible" data-cgt-cal-radio-panel="reg_mode:external" <?php echo 'external' === $reg_mode ? '' : 'hidden'; ?>>
+					<div class="cgt-cal-mb-grid cgt-cal-mb-grid--two">
+						<div class="cgt-cal-mb-field">
+							<label for="cgt_cal_reg_external_url"><?php esc_html_e( 'URL ou adresse e-mail (mailto:)', 'cgt-wp-calendar' ); ?></label>
+							<input type="text" id="cgt_cal_reg_external_url" name="cgt_cal_reg_external_url" value="<?php echo esc_attr( $reg_ext_url ); ?>" placeholder="https://cgt-fha.fr/repondre/... ou mailto:union-locale@cgt-fha.fr" />
+						</div>
+						<div class="cgt-cal-mb-field">
+							<label for="cgt_cal_reg_label"><?php esc_html_e( 'Libellé du bouton', 'cgt-wp-calendar' ); ?></label>
+							<input type="text" id="cgt_cal_reg_label" name="cgt_cal_reg_label" value="<?php echo esc_attr( $reg_label ); ?>" placeholder="Ex : S'inscrire au repas / Réserver une place" />
+						</div>
 					</div>
+				</div>
+
+				<!-- Panneau Mode C : Aucune inscription -->
+				<div class="cgt-cal-mb-collapsible" data-cgt-cal-radio-panel="reg_mode:none" <?php echo 'none' === $reg_mode ? '' : 'hidden'; ?>>
+					<p class="description" style="margin: 0;">
+						<?php esc_html_e( 'Aucun bouton d\'inscription ne sera affiché sur le site ni dans l\'API REST mobile pour cet évènement.', 'cgt-wp-calendar' ); ?>
+					</p>
 				</div>
 			</section>
 
-			<!-- 5. NOTIFICATION PUSH APPLI MOBILE -->
+			<!-- 6. NOTIFICATION PUSH APPLI MOBILE -->
 			<section class="cgt-cal-mb-section">
-				<h3 class="cgt-cal-mb-title">5. <?php esc_html_e( 'Notification Push Application Mobile', 'cgt-wp-calendar' ); ?></h3>
+				<h3 class="cgt-cal-mb-title">6. <?php esc_html_e( 'Notification Push Application Mobile', 'cgt-wp-calendar' ); ?></h3>
 
 				<?php if ( ! $push_enabled_global ) : ?>
 					<p class="description">
@@ -430,6 +587,29 @@ class CGT_Cal_Admin_Metabox {
 		update_post_meta( $post_id, '_cgt_cal_audience', $audience );
 		update_post_meta( $post_id, '_cgt_cal_status', $status );
 
+		// Récurrence & année d'origine.
+		$rec_freq = isset( $_POST['cgt_cal_recurrence_freq'] ) ? sanitize_key( wp_unslash( $_POST['cgt_cal_recurrence_freq'] ) ) : 'none';
+		if ( ! in_array( $rec_freq, CGT_Cal_Recurrence::VALID_FREQUENCIES, true ) ) {
+			$rec_freq = 'none';
+		}
+		$rec_interval = isset( $_POST['cgt_cal_recurrence_interval'] ) ? absint( wp_unslash( $_POST['cgt_cal_recurrence_interval'] ) ) : 1;
+		$rec_interval = max( 1, min( 99, $rec_interval > 0 ? $rec_interval : 1 ) );
+		$rec_until    = isset( $_POST['cgt_cal_recurrence_until'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['cgt_cal_recurrence_until'] ) ) ) : '';
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $rec_until ) || 'none' === $rec_freq ) {
+			$rec_until = '';
+		}
+
+		update_post_meta( $post_id, '_cgt_cal_recurrence_freq', $rec_freq );
+		update_post_meta( $post_id, '_cgt_cal_recurrence_interval', $rec_interval );
+		update_post_meta( $post_id, '_cgt_cal_recurrence_until', $rec_until );
+
+		$origin_year_raw = isset( $_POST['cgt_cal_origin_year'] ) ? absint( wp_unslash( $_POST['cgt_cal_origin_year'] ) ) : 0;
+		if ( $origin_year_raw >= 1000 && $origin_year_raw <= 2999 ) {
+			update_post_meta( $post_id, '_cgt_cal_origin_year', $origin_year_raw );
+		} else {
+			delete_post_meta( $post_id, '_cgt_cal_origin_year' );
+		}
+
 		update_post_meta( $post_id, '_cgt_cal_location_name', isset( $_POST['cgt_cal_location_name'] ) ? sanitize_text_field( wp_unslash( $_POST['cgt_cal_location_name'] ) ) : '' );
 		update_post_meta( $post_id, '_cgt_cal_location_address', isset( $_POST['cgt_cal_location_address'] ) ? sanitize_text_field( wp_unslash( $_POST['cgt_cal_location_address'] ) ) : '' );
 		update_post_meta( $post_id, '_cgt_cal_location_map_url', isset( $_POST['cgt_cal_location_map_url'] ) ? esc_url_raw( trim( (string) wp_unslash( $_POST['cgt_cal_location_map_url'] ) ) ) : '' );
@@ -442,18 +622,21 @@ class CGT_Cal_Admin_Metabox {
 		update_post_meta( $post_id, '_cgt_cal_attachment_url', isset( $_POST['cgt_cal_attachment_url'] ) ? esc_url_raw( trim( (string) wp_unslash( $_POST['cgt_cal_attachment_url'] ) ) ) : '' );
 		update_post_meta( $post_id, '_cgt_cal_attachment_label', isset( $_POST['cgt_cal_attachment_label'] ) ? sanitize_text_field( wp_unslash( $_POST['cgt_cal_attachment_label'] ) ) : '' );
 
-		$reg_enabled = ! empty( $_POST['cgt_cal_reg_enabled'] ) ? 1 : 0;
-		$reg_mode    = isset( $_POST['cgt_cal_reg_mode'] ) && 'external' === sanitize_key( wp_unslash( $_POST['cgt_cal_reg_mode'] ) ) ? 'external' : 'internal';
-		$reg_dl_raw  = isset( $_POST['cgt_cal_reg_deadline'] ) ? sanitize_text_field( wp_unslash( $_POST['cgt_cal_reg_deadline'] ) ) : '';
-		$reg_dl_norm = '' !== $reg_dl_raw ? str_replace( 'T', ' ', $reg_dl_raw ) . ( strlen( $reg_dl_raw ) === 16 ? ':00' : '' ) : '';
+		// Inscriptions (3 modes : auto / external / none).
+		$reg_mode = isset( $_POST['cgt_cal_reg_mode'] ) ? sanitize_key( wp_unslash( $_POST['cgt_cal_reg_mode'] ) ) : 'auto';
+		if ( ! in_array( $reg_mode, array( 'auto', 'external', 'none' ), true ) ) {
+			$reg_mode = 'auto';
+		}
+		$reg_campaign_id = isset( $_POST['cgt_cal_reg_campaign_id'] ) ? absint( wp_unslash( $_POST['cgt_cal_reg_campaign_id'] ) ) : 0;
+		$reg_ext_url     = isset( $_POST['cgt_cal_reg_external_url'] )
+			? esc_url_raw( trim( (string) wp_unslash( $_POST['cgt_cal_reg_external_url'] ) ), array( 'http', 'https', 'mailto', 'tel' ) )
+			: '';
+		$reg_label       = isset( $_POST['cgt_cal_reg_label'] ) ? sanitize_text_field( wp_unslash( $_POST['cgt_cal_reg_label'] ) ) : '';
 
-		update_post_meta( $post_id, '_cgt_cal_reg_enabled', $reg_enabled );
 		update_post_meta( $post_id, '_cgt_cal_reg_mode', $reg_mode );
-		update_post_meta( $post_id, '_cgt_cal_reg_external_url', isset( $_POST['cgt_cal_reg_external_url'] ) ? esc_url_raw( trim( (string) wp_unslash( $_POST['cgt_cal_reg_external_url'] ) ) ) : '' );
-		update_post_meta( $post_id, '_cgt_cal_reg_label', isset( $_POST['cgt_cal_reg_label'] ) ? sanitize_text_field( wp_unslash( $_POST['cgt_cal_reg_label'] ) ) : '' );
-		update_post_meta( $post_id, '_cgt_cal_reg_max_seats', isset( $_POST['cgt_cal_reg_max_seats'] ) ? absint( wp_unslash( $_POST['cgt_cal_reg_max_seats'] ) ) : 0 );
-		update_post_meta( $post_id, '_cgt_cal_reg_deadline', $reg_dl_norm );
-		update_post_meta( $post_id, '_cgt_cal_reg_notify_email', isset( $_POST['cgt_cal_reg_notify_email'] ) ? sanitize_email( wp_unslash( $_POST['cgt_cal_reg_notify_email'] ) ) : '' );
+		update_post_meta( $post_id, '_cgt_cal_reg_campaign_id', $reg_campaign_id );
+		update_post_meta( $post_id, '_cgt_cal_reg_external_url', $reg_ext_url );
+		update_post_meta( $post_id, '_cgt_cal_reg_label', $reg_label );
 
 		// Gestion du déclenchement Push asynchrone à la publication ou sur rappel explicite.
 		$push_on_publish = ! empty( $_POST['cgt_cal_push_on_publish'] ) ? 1 : 0;
@@ -471,5 +654,21 @@ class CGT_Cal_Admin_Metabox {
 				update_post_meta( $post_id, '_cgt_cal_push_on_publish', 0 );
 			}
 		}
+	}
+
+	/**
+	 * Résout l'URL d'administration permettant de créer une campagne dans cgt-wp-sondages.
+	 */
+	private static function get_sondages_create_url(): string {
+		if ( function_exists( 'menu_page_url' ) ) {
+			foreach ( array( 'cgt-sondages-new', 'cgt-sondages-add', 'cgt-sondages-edit', 'cgt-sondages' ) as $slug ) {
+				$url = menu_page_url( $slug, false );
+				if ( is_string( $url ) && '' !== $url ) {
+					return $url;
+				}
+			}
+		}
+
+		return admin_url( 'admin.php?page=cgt-sondages' );
 	}
 }

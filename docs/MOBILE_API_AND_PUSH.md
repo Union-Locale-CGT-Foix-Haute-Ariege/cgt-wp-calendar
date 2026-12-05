@@ -1,5 +1,7 @@
 # Spécification API REST & Notifications Push — Application Mobile Android / KMP
 
+> **Note :** Pour le contrat REST exhaustif (incluant `POST /push/send`, le catalogue complet des erreurs `WP_Error`, les règles de rate-limiting et tous les DTOs de réponse/erreur Kotlin `@Serializable`), consultez également [API_REST_CONTRACT.md](API_REST_CONTRACT.md).
+
 Document de référence technique destiné aux développeurs et agents IA chargés de concevoir l'application mobile **Union Locale CGT Foix Haute-Ariège** (Android / Kotlin Multiplatform).
 
 **Base URL (production) :** `https://cgt-fha.fr/wp-json/cgt-calendar/v1`
@@ -28,7 +30,7 @@ Retourne l'état global de l'agenda, les types disponibles et la configuration P
 **Réponse `200 OK` :**
 ```json
 {
-  "plugin_version": "1.0.0",
+  "plugin_version": "1.1.0",
   "site_name": "Union Locale CGT Foix Haute-Ariège",
   "timezone": "Europe/Paris",
   "server_utc": "2026-11-19T22:15:00Z",
@@ -135,15 +137,28 @@ Retourne l'enveloppe de synchronisation différentielle pour la base locale de l
       },
       "registration": {
         "enabled": true,
-        "mode": "internal",
-        "label": "Réserver une place au départ du bus",
-        "external_url": "",
-        "max_seats": 50,
-        "registered_count": 14,
-        "remaining_seats": 36,
+        "source": "cgt-wp-sondages",
+        "mode": "external",
+        "external_url": "https://cgt-fha.fr/repondre/bus-manif-foix/",
+        "registration_url": "https://cgt-fha.fr/repondre/bus-manif-foix/",
+        "label": "S'inscrire",
+        "max_seats": 55,
+        "registered_count": 41,
+        "remaining_seats": 14,
+        "allow_waitlist": true,
         "is_open": true,
         "deadline_local": "2026-11-25 18:00:00",
         "deadline_utc": "2026-11-25T17:00:00Z"
+      },
+      "recurrence": {
+        "is_recurring": false,
+        "freq": "none",
+        "interval": 1,
+        "until": "",
+        "origin_year": 2026,
+        "occurrence_date": "2026-11-26",
+        "occurrence_id": "145-20261126",
+        "has_dynamic_tags": false
       },
       "updated_utc": "2026-11-19T21:40:00Z"
     }
@@ -156,41 +171,10 @@ Retourne l'enveloppe de synchronisation différentielle pour la base locale de l
 ---
 
 ### 2.4 `GET /events/{id}` & `GET /types` (Public)
-- `GET /events/{id}` retourne un objet `EventDto` unique (`404 cgt_cal_event_not_found` si absent ou non publié).
+- `GET /events/{id}` retourne un objet `EventDto` unique (option `?occ=YYYY-MM-DD`, `404 cgt_cal_event_not_found` si absent ou non publié).
 - `GET /types` retourne la liste des `EventTypeDto` avec `upcoming_count`.
 
----
-
-### 2.5 `POST /events/{id}/register` (Inscription mobile)
-Permet à un·e syndiqué·e ou salarié·e de s'inscrire directement depuis l'écran de détail d'un évènement lorsque `registration.enabled == true && registration.mode == "internal"`.
-
-**Corps JSON :**
-```json
-{
-  "full_name": "Camille Dupont",
-  "email": "camille.dupont@exemple.fr",
-  "phone": "06 00 00 00 00",
-  "union_or_company": "UL Foix / Métallurgie",
-  "guests_count": 1,
-  "notes": "Départ en covoiturage depuis Tarascon"
-}
-```
-
-**Réponse `201 Created` :**
-```json
-{
-  "registration_id": 27,
-  "event_id": 145,
-  "message": "Votre inscription est bien enregistrée. Merci !",
-  "registered_count": 15,
-  "remaining_seats": 35
-}
-```
-
-**Codes d'erreur possibles :**
-- `400` (`cgt_cal_invalid_name`, `cgt_cal_invalid_email`, `cgt_cal_registration_disabled`, `cgt_cal_event_cancelled`)
-- `409` (`cgt_cal_duplicate_registration`, `cgt_cal_insufficient_seats`, `cgt_cal_registration_closed`)
-- `429` (`cgt_cal_rate_limited`)
+*(Note v1.1.0 : les inscriptions s'effectuent via `cgt-wp-sondages` — voir `registration.registration_url` ou `/wp-json/ul-cgt/v1/sondages/{slug}/submit`.)*
 
 ---
 
@@ -384,25 +368,18 @@ data class EventAttachmentDto(
 @Serializable
 data class EventRegistrationDto(
     val enabled: Boolean,
-    val mode: String,
+    val source: String = "external",
+    val mode: String = "external",
     val label: String,
     @SerialName("external_url") val externalUrl: String = "",
+    @SerialName("registration_url") val registrationUrl: String = "",
     @SerialName("max_seats") val maxSeats: Int = 0,
     @SerialName("registered_count") val registeredCount: Int = 0,
     @SerialName("remaining_seats") val remainingSeats: Int? = null,
+    @SerialName("allow_waitlist") val allowWaitlist: Boolean = false,
     @SerialName("is_open") val isOpen: Boolean = true,
     @SerialName("deadline_local") val deadlineLocal: String = "",
     @SerialName("deadline_utc") val deadlineUtc: String = ""
-)
-
-@Serializable
-data class EventRegisterRequest(
-    @SerialName("full_name") val fullName: String,
-    val email: String,
-    val phone: String = "",
-    @SerialName("union_or_company") val unionOrCompany: String = "",
-    @SerialName("guests_count") val guestsCount: Int = 1,
-    val notes: String = ""
 )
 
 @Serializable

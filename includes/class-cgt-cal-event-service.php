@@ -1,10 +1,13 @@
 <?php
 /**
  * Service métier des évènements : requêtes rapides sur cgt_cal_index,
- * regroupement en colonnes par mois, DTO unifié Web/Mobile et synchronisation différentielle.
+ * expansion des occurrences récurrentes, résolution des balises d'anniversaire dynamiques,
+ * pont natif cgt-wp-sondages, regroupement en colonnes par mois et DTO unifié Web/Mobile.
  *
  * @package CGT_WP_Calendar
  */
+
+declare(strict_types=1);
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -51,6 +54,41 @@ class CGT_Cal_Event_Service {
 		5 => 'Vendredi',
 		6 => 'Samedi',
 	);
+
+	/** @var array<int, array<string, mixed>>|null */
+	private static ?array $open_campaigns_cache = null;
+
+	/**
+	 * Réinitialise les caches mémoire par requête (utile en tests ou après mutation sondages).
+	 */
+	public static function reset_runtime_caches(): void {
+		self::$open_campaigns_cache = null;
+	}
+
+	/**
+	 * Lit en lecture seule les campagnes ouvertes exposées par cgt-wp-sondages (mises en cache par requête).
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function get_sondages_open_campaigns(): array {
+		if ( null !== self::$open_campaigns_cache ) {
+			return self::$open_campaigns_cache;
+		}
+
+		if ( ! function_exists( 'cgt_sondages_get_open_campaigns' ) ) {
+			self::$open_campaigns_cache = array();
+			return self::$open_campaigns_cache;
+		}
+
+		try {
+			$campaigns                  = cgt_sondages_get_open_campaigns( array( 'limit' => 100 ) );
+			self::$open_campaigns_cache = is_array( $campaigns ) ? $campaigns : array();
+		} catch ( Throwable $e ) {
+			self::$open_campaigns_cache = array();
+		}
+
+		return self::$open_campaigns_cache;
+	}
 
 	/**
 	 * Convertit une date/heure locale du site (wp_timezone) en UTC Y-m-d H:i:s.
@@ -120,7 +158,7 @@ class CGT_Cal_Event_Service {
 	}
 
 	/**
-	 * Recherche les évènements publiés via la table indexée avec cache versionné.
+	 * Recherche les évènements publiés via la table indexée avec expansion des récurrences et cache versionné.
 	 *
 	 * @param array<string, mixed> $args Filtres et pagination.
 	 * @return array{items: array<int, array<string, mixed>>, total: int, total_pages: int}
@@ -178,11 +216,14 @@ class CGT_Cal_Event_Service {
 		$to_utc   = '' !== (string) $args['to'] ? self::parse_input_to_utc( (string) $args['to'], true ) : null;
 
 		if ( null !== $from_utc ) {
-			$where[]        = 'i.end_utc >= %s';
+			$where[]        = '(i.end_utc >= %s OR (i.is_recurring = 1 AND (i.recurrence_end_utc IS NULL OR i.recurrence_end_utc >= %s)))';
+			$where_params[] = $from_utc;
 			$where_params[] = $from_utc;
 		} elseif ( empty( $args['include_past'] ) && '' === $updated_since ) {
-			$where[]        = 'i.end_utc >= %s';
-			$where_params[] = gmdate( 'Y-m-d H:i:s' );
+			$now_utc        = gmdate( 'Y-m-d H:i:s' );
+			$where[]        = '(i.end_utc >= %s OR (i.is_recurring = 1 AND (i.recurrence_end_utc IS NULL OR i.recurrence_end_utc >= %s)))';
+			$where_params[] = $now_utc;
+			$where_params[] = $now_utc;
 		}
 
 		if ( null !== $to_utc ) {
@@ -223,35 +264,182 @@ class CGT_Cal_Event_Service {
 		if ( '' !== $search ) {
 			$joins[]        = "INNER JOIN {$wpdb->posts} p ON p.ID = i.post_id";
 			$like           = '%' . $wpdb->esc_like( $search ) . '%';
-			$where[]        = '(p.post_title LIKE %s OR p.post_content LIKE %s OR p.post_excerpt LIKE %s)';
+			$tag_like       = '%' . $wpdb->esc_like( '{' ) . '%';
+			$where[]        = '(p.post_title LIKE %s OR p.post_content LIKE %s OR p.post_excerpt LIKE %s OR p.post_title LIKE %s OR p.post_content LIKE %s OR p.post_excerpt LIKE %s)';
 			$where_params[] = $like;
 			$where_params[] = $like;
 			$where_params[] = $like;
+			$where_params[] = $tag_like;
+			$where_params[] = $tag_like;
+			$where_params[] = $tag_like;
 		}
 
 		$params    = array_merge( $join_params, $where_params );
 		$join_sql  = ! empty( $joins ) ? implode( ' ', $joins ) : '';
 		$where_sql = implode( ' AND ', $where );
 
-		$count_sql = "SELECT COUNT(DISTINCT i.post_id) FROM {$t_index} i {$join_sql} WHERE {$where_sql}";
+		// Delta sync mobile (/events/sync) : 1 DTO (prochaine occurrence) par post_id.
+		if ( '' !== $updated_since ) {
+			$count_sql = "SELECT COUNT(DISTINCT i.post_id) FROM {$t_index} i {$join_sql} WHERE {$where_sql}";
+			if ( ! empty( $params ) ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$count_sql = $wpdb->prepare( $count_sql, $params );
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
+			$total       = (int) $wpdb->get_var( $count_sql );
+			$total_pages = $per_page > 0 ? (int) max( 1, ceil( $total / $per_page ) ) : 1;
+			$offset      = ( $page - 1 ) * $per_page;
+
+			$ids_sql    = "SELECT DISTINCT i.post_id FROM {$t_index} i {$join_sql} WHERE {$where_sql} ORDER BY i.start_utc {$order}, i.post_id {$order} LIMIT %d OFFSET %d";
+			$ids_params = array_merge( $params, array( $per_page, $offset ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
+			$post_ids = $wpdb->get_col( $wpdb->prepare( $ids_sql, $ids_params ) );
+			$post_ids = array_map( 'intval', is_array( $post_ids ) ? $post_ids : array() );
+
+			return array(
+				'items'       => self::hydrate_events_by_ids( $post_ids ),
+				'total'       => $total,
+				'total_pages' => $total_pages,
+			);
+		}
+
+		// Requête standard : récupération des candidats puis expansion des occurrences récurrentes.
+		$ids_sql = "SELECT DISTINCT i.post_id FROM {$t_index} i {$join_sql} WHERE {$where_sql} ORDER BY i.start_utc {$order}, i.post_id {$order}";
 		if ( ! empty( $params ) ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-			$count_sql = $wpdb->prepare( $count_sql, $params );
+			$ids_sql = $wpdb->prepare( $ids_sql, $params );
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
-		$total = (int) $wpdb->get_var( $count_sql );
+		$candidate_ids = $wpdb->get_col( $ids_sql );
+		$candidate_ids = array_map( 'intval', is_array( $candidate_ids ) ? $candidate_ids : array() );
 
+		if ( empty( $candidate_ids ) ) {
+			$empty = array(
+				'items'       => array(),
+				'total'       => 0,
+				'total_pages' => 1,
+			);
+			if ( $use_cache && '' !== $cache_key ) {
+				set_transient( $cache_key, $empty, 10 * MINUTE_IN_SECONDS );
+			}
+			return $empty;
+		}
+
+		_prime_post_caches( $candidate_ids, true, true );
+		update_meta_cache( 'post', $candidate_ids );
+		update_object_term_cache( $candidate_ids, CGT_Cal_Post_Type::POST_TYPE );
+
+		$tz     = wp_timezone();
+		$utc    = new DateTimeZone( 'UTC' );
+		$now_dt = new DateTimeImmutable( 'now', $tz );
+
+		if ( null !== $from_utc ) {
+			$win_start = ( new DateTimeImmutable( $from_utc, $utc ) )->setTimezone( $tz );
+		} elseif ( ! empty( $args['include_past'] ) ) {
+			$win_start = $now_dt->modify( '-1 year' );
+		} else {
+			$win_start = $now_dt;
+		}
+
+		if ( null !== $to_utc ) {
+			$win_end = ( new DateTimeImmutable( $to_utc, $utc ) )->setTimezone( $tz );
+		} else {
+			$anchor  = $win_start > $now_dt ? $win_start : $now_dt;
+			$win_end = $anchor->modify( '+2 years' );
+		}
+
+		$entries     = array();
+		$search_norm = '' !== $search ? self::normalize_search_text( $search ) : '';
+
+		foreach ( $candidate_ids as $pid ) {
+			$post = get_post( $pid );
+			if ( ! $post instanceof WP_Post || CGT_Cal_Post_Type::POST_TYPE !== $post->post_type ) {
+				continue;
+			}
+
+			$dates      = self::get_event_base_dates( $post, $tz );
+			$is_all_day = ! empty( get_post_meta( $pid, '_cgt_cal_is_all_day', true ) );
+			$rec_config = CGT_Cal_Recurrence::get_recurrence_config( $pid );
+
+			if ( $rec_config['is_recurring'] ) {
+				$occurrences = CGT_Cal_Recurrence::expand_occurrences(
+					$dates['start'],
+					$dates['end'],
+					$rec_config,
+					$win_start,
+					$win_end,
+					$is_all_day,
+					200
+				);
+			} else {
+				// Évènement ponctuel : inclure si include_past sans from, ou s'il chevauche la fenêtre.
+				if ( null === $from_utc && null === $to_utc && ! empty( $args['include_past'] ) ) {
+					$occurrences = array( $dates );
+				} elseif ( $dates['end'] >= $win_start && $dates['start'] <= $win_end ) {
+					$occurrences = array( $dates );
+				} else {
+					$occurrences = array();
+				}
+			}
+
+			if ( empty( $occurrences ) ) {
+				continue;
+			}
+
+			$origin_year = CGT_Cal_Recurrence::resolve_origin_year( $pid, $dates['start'] );
+			$raw_title   = html_entity_decode( wp_strip_all_tags( (string) $post->post_title ), ENT_QUOTES, 'UTF-8' );
+			$raw_excerpt = wp_strip_all_tags( (string) $post->post_excerpt );
+			$raw_content = wp_strip_all_tags( strip_shortcodes( (string) $post->post_content ) );
+
+			foreach ( $occurrences as $occ ) {
+				if ( '' !== $search_norm ) {
+					$occ_year = (int) $occ['start']->format( 'Y' );
+					$blob     = self::normalize_search_text(
+						CGT_Cal_Recurrence::resolve_tags( $raw_title, $occ_year, $origin_year, true ) . ' ' .
+						CGT_Cal_Recurrence::resolve_tags( $raw_excerpt, $occ_year, $origin_year, true ) . ' ' .
+						CGT_Cal_Recurrence::resolve_tags( $raw_content, $occ_year, $origin_year, false )
+					);
+					if ( false === strpos( $blob, $search_norm ) ) {
+						continue;
+					}
+				}
+
+				$entries[] = array(
+					'post_id'      => $pid,
+					'start'        => $occ['start'],
+					'end'          => $occ['end'],
+					'is_recurring' => $rec_config['is_recurring'],
+				);
+			}
+		}
+
+		usort(
+			$entries,
+			static function ( array $a, array $b ) use ( $order ): int {
+				$cmp = $a['start']->getTimestamp() <=> $b['start']->getTimestamp();
+				if ( 0 === $cmp ) {
+					$cmp = $a['post_id'] <=> $b['post_id'];
+				}
+				return 'DESC' === $order ? -$cmp : $cmp;
+			}
+		);
+
+		$total       = count( $entries );
 		$total_pages = $per_page > 0 ? (int) max( 1, ceil( $total / $per_page ) ) : 1;
 		$offset      = ( $page - 1 ) * $per_page;
+		$sliced      = array_slice( $entries, $offset, $per_page );
 
-		$ids_sql    = "SELECT DISTINCT i.post_id FROM {$t_index} i {$join_sql} WHERE {$where_sql} ORDER BY i.start_utc {$order}, i.post_id {$order} LIMIT %d OFFSET %d";
-		$ids_params = array_merge( $params, array( $per_page, $offset ) );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
-		$post_ids = $wpdb->get_col( $wpdb->prepare( $ids_sql, $ids_params ) );
-		$post_ids = array_map( 'intval', is_array( $post_ids ) ? $post_ids : array() );
-
-		$items = self::hydrate_events_by_ids( $post_ids );
+		$items = array();
+		foreach ( $sliced as $entry ) {
+			$dto = self::get_event_dto(
+				(int) $entry['post_id'],
+				$entry['is_recurring'] ? $entry['start'] : null,
+				$entry['is_recurring'] ? $entry['end'] : null
+			);
+			if ( null !== $dto ) {
+				$items[] = $dto;
+			}
+		}
 
 		$result = array(
 			'items'       => $items,
@@ -377,11 +565,15 @@ class CGT_Cal_Event_Service {
 	}
 
 	/**
-	 * Retourne le DTO normalisé d'un évènement unique par son ID.
+	 * Retourne le DTO normalisé d'un évènement unique (ou d'une occurrence précise).
 	 *
 	 * @return array<string, mixed>|null
 	 */
-	public static function get_event_dto( int $post_id, ?array $seat_counts = null ): ?array {
+	public static function get_event_dto(
+		int $post_id,
+		?DateTimeImmutable $occurrence_start = null,
+		?DateTimeImmutable $occurrence_end = null
+	): ?array {
 		$post = get_post( $post_id );
 		if ( ! $post instanceof WP_Post || CGT_Cal_Post_Type::POST_TYPE !== $post->post_type ) {
 			return null;
@@ -390,23 +582,27 @@ class CGT_Cal_Event_Service {
 		$tz  = wp_timezone();
 		$utc = new DateTimeZone( 'UTC' );
 
-		$start_raw = (string) get_post_meta( $post_id, '_cgt_cal_start', true );
-		$end_raw   = (string) get_post_meta( $post_id, '_cgt_cal_end', true );
-		if ( '' === $start_raw ) {
-			$start_raw = $post->post_date ?: current_time( 'mysql' );
-		}
-		if ( '' === $end_raw ) {
-			$end_raw = $start_raw;
+		$base_dates    = self::get_event_base_dates( $post, $tz );
+		$base_start_dt = $base_dates['start'];
+		$base_end_dt   = $base_dates['end'];
+		$is_all_day    = ! empty( get_post_meta( $post_id, '_cgt_cal_is_all_day', true ) );
+		$rec_config    = CGT_Cal_Recurrence::get_recurrence_config( $post_id );
+
+		if ( $occurrence_start instanceof DateTimeImmutable ) {
+			$start_dt = $occurrence_start;
+			$end_dt   = $occurrence_end instanceof DateTimeImmutable
+				? $occurrence_end
+				: CGT_Cal_Recurrence::compute_occurrence_end( $base_start_dt, $base_end_dt, $start_dt, $is_all_day );
+		} elseif ( $rec_config['is_recurring'] ) {
+			$next     = CGT_Cal_Recurrence::get_next_occurrence( $base_start_dt, $base_end_dt, $rec_config, $is_all_day );
+			$start_dt = $next['start'];
+			$end_dt   = $next['end'];
+		} else {
+			$start_dt = $base_start_dt;
+			$end_dt   = $base_end_dt;
 		}
 
-		$start_dt = self::parse_local_datetime( $start_raw, $tz );
-		$end_dt   = self::parse_local_datetime( $end_raw, $tz );
-		if ( $end_dt < $start_dt ) {
-			$end_dt = $start_dt;
-		}
-
-		$is_all_day = ! empty( get_post_meta( $post_id, '_cgt_cal_is_all_day', true ) );
-		$audience   = (string) get_post_meta( $post_id, '_cgt_cal_audience', true );
+		$audience = (string) get_post_meta( $post_id, '_cgt_cal_audience', true );
 		if ( ! in_array( $audience, array( 'public', 'syndique' ), true ) ) {
 			$audience = 'public';
 		}
@@ -444,20 +640,33 @@ class CGT_Cal_Event_Service {
 		$loc_address = (string) get_post_meta( $post_id, '_cgt_cal_location_address', true );
 		$loc_map_url = (string) get_post_meta( $post_id, '_cgt_cal_location_map_url', true );
 
-		$attachment = self::resolve_attachment_dto( $post_id );
+		$attachment   = self::resolve_attachment_dto( $post_id );
+		$registration = self::resolve_registration_dto( $post_id, $status, (string) $post->post_status, $tz, $utc );
 
-		if ( null === $seat_counts ) {
-			$seat_counts = CGT_Cal_Registration_Service::get_seat_counts_by_events( array( $post_id ) );
-		}
-		$taken_seats  = (int) ( $seat_counts[ $post_id ] ?? 0 );
-		$registration = self::resolve_registration_dto( $post_id, $status, (string) $post->post_status, $taken_seats, $tz, $utc );
+		// Résolution des balises dynamiques d'anniversaire ({anniv}, {anniv_f}, {ans}, {origine}, {annee}).
+		$origin_year = CGT_Cal_Recurrence::resolve_origin_year( $post_id, $base_start_dt );
+		$occ_year    = (int) $start_dt->format( 'Y' );
 
-		$raw_content       = (string) $post->post_content;
-		$description_html  = (string) apply_filters( 'the_content', $raw_content );
-		$description_plain = trim( (string) preg_replace( '/\s+/u', ' ', wp_strip_all_tags( strip_shortcodes( $raw_content ) ) ) );
-		$excerpt           = '' !== trim( (string) $post->post_excerpt )
-			? wp_strip_all_tags( (string) $post->post_excerpt )
+		$raw_title            = html_entity_decode( wp_strip_all_tags( get_the_title( $post_id ) ), ENT_QUOTES, 'UTF-8' );
+		$resolved_title       = CGT_Cal_Recurrence::resolve_tags( $raw_title, $occ_year, $origin_year, true );
+		$resolved_raw_content = CGT_Cal_Recurrence::resolve_tags( (string) $post->post_content, $occ_year, $origin_year, false );
+		$description_html     = (string) apply_filters( 'the_content', $resolved_raw_content );
+		$description_plain    = trim( (string) preg_replace( '/\s+/u', ' ', wp_strip_all_tags( strip_shortcodes( $resolved_raw_content ) ) ) );
+
+		$raw_excerpt = trim( (string) $post->post_excerpt );
+		$excerpt     = '' !== $raw_excerpt
+			? CGT_Cal_Recurrence::resolve_tags( wp_strip_all_tags( $raw_excerpt ), $occ_year, $origin_year, true )
 			: wp_html_excerpt( $description_plain, 150, '…' );
+
+		$occ_date  = $start_dt->format( 'Y-m-d' );
+		$occ_id    = $post_id . '-' . $start_dt->format( 'Ymd' );
+		$event_url = (string) get_permalink( $post_id );
+		$ics_url   = CGT_Cal_ICS_Service::get_event_ics_url( $post_id );
+
+		if ( $rec_config['is_recurring'] && $occurrence_start instanceof DateTimeImmutable ) {
+			$event_url = add_query_arg( 'cgt_occ', $occ_date, $event_url );
+			$ics_url   = CGT_Cal_ICS_Service::get_event_ics_url( $post_id, $occ_date );
+		}
 
 		$updated_utc = $post->post_modified_gmt && '0000-00-00 00:00:00' !== $post->post_modified_gmt
 			? ( new DateTimeImmutable( $post->post_modified_gmt, $utc ) )->format( 'Y-m-d\TH:i:s\Z' )
@@ -466,9 +675,9 @@ class CGT_Cal_Event_Service {
 		return array(
 			'id'                 => (int) $post_id,
 			'slug'               => (string) $post->post_name,
-			'url'                => (string) get_permalink( $post_id ),
-			'ics_url'            => CGT_Cal_ICS_Service::get_event_ics_url( $post_id ),
-			'title'              => html_entity_decode( wp_strip_all_tags( get_the_title( $post_id ) ), ENT_QUOTES, 'UTF-8' ),
+			'url'                => $event_url,
+			'ics_url'            => $ics_url,
+			'title'              => $resolved_title,
 			'excerpt'            => $excerpt,
 			'description_html'   => $description_html,
 			'description_plain'  => $description_plain,
@@ -502,12 +711,175 @@ class CGT_Cal_Event_Service {
 			),
 			'attachment'         => $attachment,
 			'registration'       => $registration,
+			'recurrence'         => array(
+				'is_recurring'     => (bool) $rec_config['is_recurring'],
+				'freq'             => (string) $rec_config['freq'],
+				'interval'         => (int) $rec_config['interval'],
+				'until'            => (string) $rec_config['until'],
+				'origin_year'      => $origin_year,
+				'occurrence_date'  => $occ_date,
+				'occurrence_id'    => $occ_id,
+				'has_dynamic_tags' => CGT_Cal_Recurrence::event_uses_dynamic_tags( $post ),
+			),
 			'updated_utc'        => $updated_utc,
 		);
 	}
 
 	/**
-	 * Retourne tous les types d'évènement disponibles avec compteurs à venir.
+	 * Résout le DTO d'inscription pour un évènement donné (helper léger pour l'admin et l'indexation).
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public static function resolve_registration_for_event( int $post_id ): ?array {
+		$post = get_post( $post_id );
+		if ( ! $post instanceof WP_Post || CGT_Cal_Post_Type::POST_TYPE !== $post->post_type ) {
+			return null;
+		}
+
+		$status = (string) get_post_meta( $post_id, '_cgt_cal_status', true );
+		if ( ! in_array( $status, array( 'scheduled', 'postponed', 'cancelled' ), true ) ) {
+			$status = 'scheduled';
+		}
+
+		return self::resolve_registration_dto(
+			$post_id,
+			$status,
+			(string) $post->post_status,
+			wp_timezone(),
+			new DateTimeZone( 'UTC' )
+		);
+	}
+
+	/**
+	 * Construit le DTO d'inscription en cascade :
+	 * - Mode `none` : retourne null.
+	 * - Priorité 1 (mode `auto`) : filtre `cgt_calendar_event_registration` (pont natif cgt-wp-sondages).
+	 * - Priorité 2 (mode `auto`) : campagne sélectionnée en lecture seule via `cgt_sondages_get_open_campaigns()`.
+	 * - Priorité 3 (mode `external` ou fallback) : URL externe libre (`_cgt_cal_reg_external_url` + `_cgt_cal_reg_label`).
+	 *
+	 * Aucune dépendance bloquante si cgt-wp-sondages est désactivé.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public static function resolve_registration_dto(
+		int $post_id,
+		string $status,
+		string $post_status,
+		DateTimeZone $tz,
+		DateTimeZone $utc
+	): ?array {
+		$reg_mode = sanitize_key( (string) get_post_meta( $post_id, '_cgt_cal_reg_mode', true ) );
+		if ( '' === $reg_mode ) {
+			$reg_mode = 'auto';
+		}
+
+		if ( 'none' === $reg_mode ) {
+			return null;
+		}
+
+		$event_accepts_reg = ( 'publish' === $post_status ) && ( 'cancelled' !== $status );
+
+		if ( 'external' !== $reg_mode ) {
+			// Priorité 1 : filtre natif `cgt_calendar_event_registration` (campagne liée côté cgt-wp-sondages).
+			$linked = apply_filters( 'cgt_calendar_event_registration', null, $post_id );
+			if ( is_array( $linked ) && ! empty( $linked['enabled'] ) ) {
+				return self::normalize_registration_dto( $linked, $event_accepts_reg, 'cgt-wp-sondages' );
+			}
+
+			// Priorité 2 : campagne ouverte sélectionnée en lecture seule via `cgt_sondages_get_open_campaigns()`.
+			$campaign_id = absint( get_post_meta( $post_id, '_cgt_cal_reg_campaign_id', true ) );
+			if ( $campaign_id > 0 ) {
+				$campaigns = self::get_sondages_open_campaigns();
+				foreach ( $campaigns as $camp ) {
+					if ( ! is_array( $camp ) || (int) ( $camp['id'] ?? 0 ) !== $campaign_id ) {
+						continue;
+					}
+
+					$camp_url = trim( (string) ( $camp['url'] ?? '' ) );
+					if ( '' === $camp_url ) {
+						continue;
+					}
+
+					$camp_mode       = sanitize_key( (string) ( $camp['mode'] ?? 'inscription' ) );
+					$max_seats       = isset( $camp['max_capacity'] ) && null !== $camp['max_capacity'] ? absint( $camp['max_capacity'] ) : 0;
+					$registered      = isset( $camp['confirmed_participants'] ) ? absint( $camp['confirmed_participants'] ) : 0;
+					$remaining_seats = array_key_exists( 'remaining_seats', $camp ) && null !== $camp['remaining_seats']
+						? max( 0, (int) $camp['remaining_seats'] )
+						: ( $max_seats > 0 ? max( 0, $max_seats - $registered ) : null );
+					$allow_waitlist  = ! empty( $camp['allow_waitlist'] );
+					$camp_open       = ( null === $remaining_seats || $remaining_seats > 0 || $allow_waitlist );
+
+					$deadline_local = trim( (string) ( $camp['closes_at'] ?? '' ) );
+					$deadline_utc   = '';
+					if ( '' !== $deadline_local ) {
+						$dl_dt        = self::parse_local_datetime( $deadline_local, $tz );
+						$deadline_utc = $dl_dt->setTimezone( $utc )->format( 'Y-m-d\TH:i:s\Z' );
+					}
+
+					$default_label = "S'inscrire";
+					if ( 'sondage' === $camp_mode ) {
+						$default_label = 'Répondre au sondage';
+					} elseif ( 'dates' === $camp_mode ) {
+						$default_label = 'Indiquer mes disponibilités';
+					}
+
+					return self::normalize_registration_dto(
+						array(
+							'enabled'          => true,
+							'source'           => 'cgt-wp-sondages',
+							'mode'             => 'external',
+							'external_url'     => $camp_url,
+							'registration_url' => $camp_url,
+							'label'            => $default_label,
+							'campaign_id'      => $campaign_id,
+							'campaign_slug'    => (string) ( $camp['slug'] ?? '' ),
+							'campaign_title'   => (string) ( $camp['title'] ?? '' ),
+							'campaign_mode'    => $camp_mode,
+							'max_seats'        => $max_seats,
+							'registered_count' => $registered,
+							'remaining_seats'  => $remaining_seats,
+							'allow_waitlist'   => $allow_waitlist,
+							'is_open'          => $camp_open,
+							'deadline_local'   => $deadline_local,
+							'deadline_utc'     => $deadline_utc,
+						),
+						$event_accepts_reg,
+						'cgt-wp-sondages'
+					);
+				}
+			}
+		}
+
+		// Priorité 3 : lien externe libre (URL manuelle + libellé).
+		$external_url = trim( (string) get_post_meta( $post_id, '_cgt_cal_reg_external_url', true ) );
+		if ( '' === $external_url ) {
+			return null;
+		}
+
+		$label = trim( (string) get_post_meta( $post_id, '_cgt_cal_reg_label', true ) );
+		if ( '' === $label ) {
+			$label = "S'inscrire à l'évènement";
+		}
+
+		return array(
+			'enabled'          => true,
+			'source'           => 'external',
+			'mode'             => 'external',
+			'external_url'     => $external_url,
+			'registration_url' => $external_url,
+			'label'            => $label,
+			'max_seats'        => 0,
+			'registered_count' => 0,
+			'remaining_seats'  => null,
+			'allow_waitlist'   => false,
+			'is_open'          => $event_accepts_reg,
+			'deadline_local'   => '',
+			'deadline_utc'     => '',
+		);
+	}
+
+	/**
+	 * Retourne tous les types d'évènement disponibles avec compteurs à venir (incluant récurrents actifs).
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
@@ -537,9 +909,11 @@ class CGT_Cal_Event_Service {
 				FROM {$t_index} i
 				INNER JOIN {$wpdb->term_relationships} tr ON tr.object_id = i.post_id
 				INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id AND tt.taxonomy = %s
-				WHERE i.post_status = 'publish' AND i.end_utc >= %s
+				WHERE i.post_status = 'publish'
+				  AND (i.end_utc >= %s OR (i.is_recurring = 1 AND (i.recurrence_end_utc IS NULL OR i.recurrence_end_utc >= %s)))
 				GROUP BY tt.term_id",
 				CGT_Cal_Post_Type::TAXONOMY,
+				$now_utc,
 				$now_utc
 			),
 			ARRAY_A
@@ -594,6 +968,38 @@ class CGT_Cal_Event_Service {
 	}
 
 	/**
+	 * Retourne les dates de base (début / fin) d'un post `cgt_event` dans le fuseau local.
+	 *
+	 * @return array{start: DateTimeImmutable, end: DateTimeImmutable}
+	 */
+	public static function get_event_base_dates( WP_Post $post, ?DateTimeZone $tz = null ): array {
+		$tz        = $tz ?? wp_timezone();
+		$post_id   = (int) $post->ID;
+		$start_raw = (string) get_post_meta( $post_id, '_cgt_cal_start', true );
+		$end_raw   = (string) get_post_meta( $post_id, '_cgt_cal_end', true );
+
+		if ( '' === $start_raw ) {
+			$start_raw = ( $post->post_date && '0000-00-00 00:00:00' !== $post->post_date )
+				? $post->post_date
+				: current_time( 'mysql' );
+		}
+		if ( '' === $end_raw ) {
+			$end_raw = $start_raw;
+		}
+
+		$start_dt = self::parse_local_datetime( $start_raw, $tz );
+		$end_dt   = self::parse_local_datetime( $end_raw, $tz );
+		if ( $end_dt < $start_dt ) {
+			$end_dt = $start_dt;
+		}
+
+		return array(
+			'start' => $start_dt,
+			'end'   => $end_dt,
+		);
+	}
+
+	/**
 	 * Hydrate en lot une liste d'IDs d'évènements sans requête N+1.
 	 *
 	 * @param array<int, int> $post_ids Liste ordonnée des IDs.
@@ -608,17 +1014,81 @@ class CGT_Cal_Event_Service {
 		update_meta_cache( 'post', $post_ids );
 		update_object_term_cache( $post_ids, CGT_Cal_Post_Type::POST_TYPE );
 
-		$seat_counts = CGT_Cal_Registration_Service::get_seat_counts_by_events( $post_ids );
-		$items       = array();
-
+		$items = array();
 		foreach ( $post_ids as $post_id ) {
-			$dto = self::get_event_dto( (int) $post_id, $seat_counts );
+			$dto = self::get_event_dto( (int) $post_id );
 			if ( null !== $dto ) {
 				$items[] = $dto;
 			}
 		}
 
 		return $items;
+	}
+
+	/**
+	 * Normalise un DTO d'inscription afin de garantir le contrat complet Web / REST / Mobile.
+	 *
+	 * @param array<string, mixed> $raw               Données brutes (filtre ou campagne).
+	 * @param bool                 $event_accepts_reg Vrai si l'évènement est publié et non annulé.
+	 * @param string               $default_source    Source par défaut (`cgt-wp-sondages` ou `external`).
+	 * @return array<string, mixed>|null
+	 */
+	private static function normalize_registration_dto( array $raw, bool $event_accepts_reg, string $default_source ): ?array {
+		$reg_url = trim( (string) ( $raw['registration_url'] ?? '' ) );
+		$ext_url = trim( (string) ( $raw['external_url'] ?? '' ) );
+
+		if ( '' === $reg_url && '' !== $ext_url ) {
+			$reg_url = $ext_url;
+		}
+		if ( '' === $ext_url && '' !== $reg_url ) {
+			$ext_url = $reg_url;
+		}
+
+		if ( '' === $reg_url ) {
+			return null;
+		}
+
+		$label = trim( (string) ( $raw['label'] ?? '' ) );
+		if ( '' === $label ) {
+			$label = "S'inscrire";
+		}
+
+		$source = sanitize_key( (string) ( $raw['source'] ?? $default_source ) );
+		if ( '' === $source ) {
+			$source = $default_source;
+		}
+
+		$max_seats       = isset( $raw['max_seats'] ) ? absint( $raw['max_seats'] ) : 0;
+		$registered      = isset( $raw['registered_count'] ) ? absint( $raw['registered_count'] ) : 0;
+		$remaining_seats = array_key_exists( 'remaining_seats', $raw ) && null !== $raw['remaining_seats']
+			? max( 0, (int) $raw['remaining_seats'] )
+			: null;
+		$allow_waitlist  = ! empty( $raw['allow_waitlist'] );
+		$is_open         = $event_accepts_reg && ( ! array_key_exists( 'is_open', $raw ) || ! empty( $raw['is_open'] ) );
+
+		$dto = array(
+			'enabled'          => true,
+			'source'           => $source,
+			'mode'             => 'external',
+			'external_url'     => $ext_url,
+			'registration_url' => $reg_url,
+			'label'            => $label,
+			'max_seats'        => $max_seats,
+			'registered_count' => $registered,
+			'remaining_seats'  => $remaining_seats,
+			'allow_waitlist'   => $allow_waitlist,
+			'is_open'          => $is_open,
+			'deadline_local'   => (string) ( $raw['deadline_local'] ?? '' ),
+			'deadline_utc'     => (string) ( $raw['deadline_utc'] ?? '' ),
+		);
+
+		foreach ( array( 'campaign_id', 'campaign_slug', 'campaign_title', 'campaign_mode' ) as $extra_key ) {
+			if ( array_key_exists( $extra_key, $raw ) ) {
+				$dto[ $extra_key ] = 'campaign_id' === $extra_key ? absint( $raw[ $extra_key ] ) : (string) $raw[ $extra_key ];
+			}
+		}
+
+		return $dto;
 	}
 
 	/**
@@ -655,8 +1125,8 @@ class CGT_Cal_Event_Service {
 		if ( $is_all_day ) {
 			$time_label = 'Journée entière';
 		} elseif ( $same_day ) {
-			$start_h = $start->format( 'H\hi' );
-			$end_h   = $end->format( 'H\hi' );
+			$start_h    = $start->format( 'H\hi' );
+			$end_h      = $end->format( 'H\hi' );
 			$time_label = $start_h === $end_h ? $start_h : $start_h . ' – ' . $end_h;
 		} else {
 			$time_label = $start->format( 'H\hi' ) . ' → ' . $end->format( 'j/m H\hi' );
@@ -726,78 +1196,6 @@ class CGT_Cal_Event_Service {
 	}
 
 	/**
-	 * Construit le DTO d'inscription s'il est activé pour l'évènement.
-	 *
-	 * @return array<string, mixed>|null
-	 */
-	private static function resolve_registration_dto(
-		int $post_id,
-		string $status,
-		string $post_status,
-		int $taken_seats,
-		DateTimeZone $tz,
-		DateTimeZone $utc
-	): ?array {
-		$enabled = ! empty( get_post_meta( $post_id, '_cgt_cal_reg_enabled', true ) );
-		if ( ! $enabled ) {
-			return null;
-		}
-
-		$mode         = (string) get_post_meta( $post_id, '_cgt_cal_reg_mode', true );
-		$mode         = 'external' === $mode ? 'external' : 'internal';
-		$external_url = (string) get_post_meta( $post_id, '_cgt_cal_reg_external_url', true );
-		$label        = trim( (string) get_post_meta( $post_id, '_cgt_cal_reg_label', true ) );
-		$max_seats    = absint( get_post_meta( $post_id, '_cgt_cal_reg_max_seats', true ) );
-		$deadline_raw = trim( (string) get_post_meta( $post_id, '_cgt_cal_reg_deadline', true ) );
-
-		if ( 'external' === $mode && '' === $external_url ) {
-			return null;
-		}
-
-		if ( '' === $label ) {
-			$label = 'S\'inscrire à l\'évènement';
-		}
-
-		$deadline_local = '';
-		$deadline_utc   = '';
-		$deadline_open  = true;
-
-		if ( '' !== $deadline_raw ) {
-			$dl_dt = self::parse_local_datetime( $deadline_raw, $tz );
-			$deadline_local = $dl_dt->format( 'Y-m-d H:i:s' );
-			$deadline_utc   = $dl_dt->setTimezone( $utc )->format( 'Y-m-d\TH:i:s\Z' );
-			if ( new DateTimeImmutable( 'now', $tz ) > $dl_dt ) {
-				$deadline_open = false;
-			}
-		}
-
-		$remaining_seats = null;
-		$seats_available = true;
-		if ( 'internal' === $mode && $max_seats > 0 ) {
-			$remaining_seats = max( 0, $max_seats - $taken_seats );
-			$seats_available = $remaining_seats > 0;
-		}
-
-		$is_open = ( 'publish' === $post_status )
-			&& ( 'cancelled' !== $status )
-			&& $deadline_open
-			&& ( 'external' === $mode || $seats_available );
-
-		return array(
-			'enabled'          => true,
-			'mode'             => $mode,
-			'label'            => $label,
-			'external_url'     => 'external' === $mode ? $external_url : '',
-			'max_seats'        => $max_seats,
-			'registered_count' => $taken_seats,
-			'remaining_seats'  => $remaining_seats,
-			'is_open'          => $is_open,
-			'deadline_local'   => $deadline_local,
-			'deadline_utc'     => $deadline_utc,
-		);
-	}
-
-	/**
 	 * Parse une chaîne datetime locale de manière résiliente.
 	 */
 	private static function parse_local_datetime( string $raw, DateTimeZone $tz ): DateTimeImmutable {
@@ -818,6 +1216,17 @@ class CGT_Cal_Event_Service {
 		} catch ( Exception $e ) {
 			return new DateTimeImmutable( 'now', $tz );
 		}
+	}
+
+	/**
+	 * Normalise une chaîne pour la recherche insensible à la casse et aux accents.
+	 */
+	private static function normalize_search_text( string $text ): string {
+		$lower = mb_strtolower( $text, 'UTF-8' );
+		if ( function_exists( 'remove_accents' ) ) {
+			$lower = remove_accents( $lower );
+		}
+		return $lower;
 	}
 
 	/**

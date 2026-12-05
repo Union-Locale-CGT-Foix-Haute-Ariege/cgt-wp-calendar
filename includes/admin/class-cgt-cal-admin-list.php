@@ -1,19 +1,18 @@
 <?php
 /**
  * Amélioration du tableau récapitulatif des évènements dans wp-admin :
- * colonnes triables, filtres rapides, compteurs d'inscriptions et duplication en 1 clic.
+ * colonnes triables, filtres rapides, statut d'inscription/récurrence et duplication en 1 clic.
  *
  * @package CGT_WP_Calendar
  */
+
+declare(strict_types=1);
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 class CGT_Cal_Admin_List {
-
-	/** @var array<int, int>|null */
-	private static ?array $seat_counts_cache = null;
 
 	/**
 	 * Enregistre les hooks de personnalisation de la liste des évènements.
@@ -230,21 +229,6 @@ class CGT_Cal_Admin_List {
 	 * Affiche le contenu de chaque colonne personnalisée.
 	 */
 	public static function render_column( string $column, int $post_id ): void {
-		if ( null === self::$seat_counts_cache ) {
-			global $wp_query;
-			$ids = array();
-			if ( isset( $wp_query->posts ) && is_array( $wp_query->posts ) ) {
-				foreach ( $wp_query->posts as $p ) {
-					if ( $p instanceof WP_Post ) {
-						$ids[] = (int) $p->ID;
-					}
-				}
-			}
-			self::$seat_counts_cache = ! empty( $ids )
-				? CGT_Cal_Registration_Service::get_seat_counts_by_events( $ids )
-				: array();
-		}
-
 		switch ( $column ) {
 			case 'cgt_type':
 				$terms = get_the_terms( $post_id, CGT_Cal_Post_Type::TAXONOMY );
@@ -325,26 +309,34 @@ class CGT_Cal_Admin_List {
 
 			case 'cgt_infos':
 				$has_att   = ! empty( get_post_meta( $post_id, '_cgt_cal_attachment_enabled', true ) );
-				$has_reg   = ! empty( get_post_meta( $post_id, '_cgt_cal_reg_enabled', true ) );
-				$reg_mode  = (string) get_post_meta( $post_id, '_cgt_cal_reg_mode', true );
 				$push_sent = (string) get_post_meta( $post_id, '_cgt_cal_push_last_sent', true );
-				$seats     = (int) ( self::$seat_counts_cache[ $post_id ] ?? 0 );
+				$rec_cfg   = CGT_Cal_Recurrence::get_recurrence_config( $post_id );
+				$reg_dto   = CGT_Cal_Event_Service::resolve_registration_for_event( $post_id );
 
 				$badges = array();
+				if ( ! empty( $rec_cfg['is_recurring'] ) ) {
+					$freq_lbl = CGT_Cal_Recurrence::get_frequency_label( (string) $rec_cfg['freq'], (int) $rec_cfg['interval'] );
+					$badges[] = '<span class="cgt-cal-info-tag" title="' . esc_attr__( 'Évènement récurrent', 'cgt-wp-calendar' ) . '">🔁 ' . esc_html( $freq_lbl ) . '</span>';
+				}
 				if ( $has_att ) {
 					$badges[] = '<span class="cgt-cal-info-tag" title="' . esc_attr__( 'Document ou lien joint', 'cgt-wp-calendar' ) . '">📎 Tract/Lien</span>';
 				}
-				if ( $has_reg ) {
-					if ( 'external' === $reg_mode ) {
-						$badges[] = '<span class="cgt-cal-info-tag" title="' . esc_attr__( 'Inscription par lien externe', 'cgt-wp-calendar' ) . '">🔗 Inscription ext.</span>';
-					} else {
-						$reg_url  = admin_url( 'edit.php?post_type=' . CGT_Cal_Post_Type::POST_TYPE . '&page=cgt-cal-registrations&event_id=' . $post_id );
-						$badges[] = sprintf(
-							'<a href="%s" class="cgt-cal-info-tag cgt-cal-info-tag--link" title="%s">✍️ %d inscrit(s)</a>',
+				if ( is_array( $reg_dto ) && ! empty( $reg_dto['enabled'] ) ) {
+					if ( 'cgt-wp-sondages' === (string) ( $reg_dto['source'] ?? '' ) ) {
+						$max_seats  = (int) ( $reg_dto['max_seats'] ?? 0 );
+						$registered = (int) ( $reg_dto['registered_count'] ?? 0 );
+						$count_txt  = $max_seats > 0
+							? sprintf( ' (%d/%d)', $registered, $max_seats )
+							: ( $registered > 0 ? sprintf( ' (%d)', $registered ) : '' );
+						$reg_url    = (string) ( $reg_dto['registration_url'] ?? $reg_dto['external_url'] ?? '' );
+						$badges[]   = sprintf(
+							'<a href="%s" class="cgt-cal-info-tag cgt-cal-info-tag--link" target="_blank" rel="noopener noreferrer" title="%s">🗳 Sondages%s</a>',
 							esc_url( $reg_url ),
-							esc_attr__( 'Voir la liste des inscrit·e·s', 'cgt-wp-calendar' ),
-							$seats
+							esc_attr( (string) ( $reg_dto['campaign_title'] ?? 'Campagne cgt-wp-sondages' ) ),
+							esc_html( $count_txt )
 						);
+					} else {
+						$badges[] = '<span class="cgt-cal-info-tag" title="' . esc_attr__( 'Inscription par lien externe', 'cgt-wp-calendar' ) . '">🔗 Inscription ext.</span>';
 					}
 				}
 				if ( '' !== $push_sent ) {
@@ -428,6 +420,10 @@ class CGT_Cal_Admin_List {
 			'_cgt_cal_end',
 			'_cgt_cal_is_all_day',
 			'_cgt_cal_audience',
+			'_cgt_cal_recurrence_freq',
+			'_cgt_cal_recurrence_interval',
+			'_cgt_cal_recurrence_until',
+			'_cgt_cal_origin_year',
 			'_cgt_cal_location_name',
 			'_cgt_cal_location_address',
 			'_cgt_cal_location_map_url',
@@ -436,13 +432,9 @@ class CGT_Cal_Admin_List {
 			'_cgt_cal_attachment_file_id',
 			'_cgt_cal_attachment_url',
 			'_cgt_cal_attachment_label',
-			'_cgt_cal_reg_enabled',
 			'_cgt_cal_reg_mode',
 			'_cgt_cal_reg_external_url',
 			'_cgt_cal_reg_label',
-			'_cgt_cal_reg_max_seats',
-			'_cgt_cal_reg_deadline',
-			'_cgt_cal_reg_notify_email',
 		);
 
 		foreach ( $meta_keys as $key ) {

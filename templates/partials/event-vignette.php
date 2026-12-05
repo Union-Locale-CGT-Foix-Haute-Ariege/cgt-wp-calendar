@@ -136,98 +136,53 @@ $has_location  = '' !== $loc_name || '' !== $loc_address;
 					<?php endif; ?>
 
 					<?php if ( $has_reg ) : ?>
+						<?php
+						$target_url = ! empty( $registration['registration_url'] )
+							? (string) $registration['registration_url']
+							: (string) ( $registration['external_url'] ?? '' );
+						$is_mailto  = 0 === stripos( $target_url, 'mailto:' ) || 0 === stripos( $target_url, 'tel:' );
+						$site_host  = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+						$link_host  = (string) wp_parse_url( $target_url, PHP_URL_HOST );
+						$open_blank = ! $is_mailto && '' !== $link_host && strtolower( $link_host ) !== strtolower( $site_host );
+						$rem_seats  = array_key_exists( 'remaining_seats', $registration ) ? $registration['remaining_seats'] : null;
+						$waitlist   = ! empty( $registration['allow_waitlist'] );
+						?>
 						<div class="cgt-cal-vignette__register-box">
-							<?php if ( 'external' === (string) $registration['mode'] ) : ?>
-								<?php
-								$ext_reg_url = (string) $registration['external_url'];
-								$is_mailto   = 0 === stripos( $ext_reg_url, 'mailto:' ) || 0 === stripos( $ext_reg_url, 'tel:' );
-								?>
-								<a
-									href="<?php echo esc_url( $ext_reg_url ); ?>"
-									class="cgt-btn cgt-btn--primary cgt-cal-reg-cta"
-									<?php if ( ! $is_mailto ) : ?>
-										target="_blank" rel="noopener noreferrer"
-									<?php endif; ?>
-								>
-									<?php echo esc_html( (string) $registration['label'] ); ?>
-								</a>
-							<?php else : ?>
-								<div class="cgt-cal-reg-internal">
-									<div class="cgt-cal-reg-internal__head">
-										<?php if ( ! empty( $registration['is_open'] ) ) : ?>
-											<button type="button" class="cgt-btn cgt-btn--primary cgt-cal-reg-cta" data-cgt-cal-reg-toggle aria-expanded="false">
-												<?php echo esc_html( (string) $registration['label'] ); ?>
-											</button>
-										<?php else : ?>
-											<span class="cgt-cal-reg-closed">
-												<?php esc_html_e( 'Inscriptions closes ou complètes', 'cgt-wp-calendar' ); ?>
-											</span>
+							<div class="cgt-cal-reg-cta-wrap">
+								<?php if ( ! empty( $registration['is_open'] ) && '' !== $target_url ) : ?>
+									<a
+										href="<?php echo esc_url( $target_url ); ?>"
+										class="cgt-btn cgt-btn--primary cgt-cal-reg-cta"
+										<?php if ( $open_blank ) : ?>
+											target="_blank" rel="noopener noreferrer"
 										<?php endif; ?>
+									>
+										<?php echo esc_html( (string) $registration['label'] ); ?>
+									</a>
+								<?php else : ?>
+									<span class="cgt-cal-reg-closed">
+										<?php esc_html_e( 'Inscriptions closes ou complètes', 'cgt-wp-calendar' ); ?>
+									</span>
+								<?php endif; ?>
 
-										<?php if ( null !== $registration['remaining_seats'] ) : ?>
-											<span class="cgt-cal-seats-pill" data-cgt-cal-seats>
-												<?php
-												printf(
-													/* translators: %d: remaining seats */
-													esc_html__( '%d place(s) restante(s)', 'cgt-wp-calendar' ),
-													(int) $registration['remaining_seats']
-												);
-												?>
-											</span>
-										<?php endif; ?>
-									</div>
-
-									<?php if ( ! empty( $registration['is_open'] ) ) : ?>
-										<form class="cgt-cal-reg-form" data-cgt-cal-reg-form hidden novalidate>
-											<input type="hidden" name="event_id" value="<?php echo (int) $ev['id']; ?>" />
-											<div class="cgt-cal-hp" aria-hidden="true">
-												<label>Site web <input type="text" name="cgt_cal_website" tabindex="-1" autocomplete="off" /></label>
-											</div>
-
-											<div class="cgt-cal-reg-form__grid">
-												<p class="cgt-cal-field">
-													<label><?php esc_html_e( 'Nom et prénom *', 'cgt-wp-calendar' ); ?>
-														<input type="text" name="full_name" required maxlength="190" autocomplete="name" />
-													</label>
-												</p>
-												<p class="cgt-cal-field">
-													<label><?php esc_html_e( 'E-mail *', 'cgt-wp-calendar' ); ?>
-														<input type="email" name="email" required maxlength="190" autocomplete="email" />
-													</label>
-												</p>
-												<p class="cgt-cal-field">
-													<label><?php esc_html_e( 'Téléphone', 'cgt-wp-calendar' ); ?>
-														<input type="tel" name="phone" maxlength="60" autocomplete="tel" />
-													</label>
-												</p>
-												<p class="cgt-cal-field">
-													<label><?php esc_html_e( 'Syndicat / Entreprise', 'cgt-wp-calendar' ); ?>
-														<input type="text" name="union_or_company" maxlength="190" />
-													</label>
-												</p>
-												<p class="cgt-cal-field cgt-cal-field--small">
-													<label><?php esc_html_e( 'Places', 'cgt-wp-calendar' ); ?>
-														<input type="number" name="guests_count" value="1" min="1" max="10" />
-													</label>
-												</p>
-												<p class="cgt-cal-field cgt-cal-field--full">
-													<label><?php esc_html_e( 'Précisions (covoiturage, régime, message…)', 'cgt-wp-calendar' ); ?>
-														<textarea name="notes" rows="2" maxlength="1000"></textarea>
-													</label>
-												</p>
-											</div>
-
-											<div class="cgt-cal-reg-form__actions">
-												<button type="submit" class="cgt-btn cgt-btn--primary">
-													<?php esc_html_e( 'Confirmer mon inscription', 'cgt-wp-calendar' ); ?>
-												</button>
-											</div>
-
-											<div class="cgt-cal-reg-feedback" data-cgt-cal-reg-feedback role="status" aria-live="polite"></div>
-										</form>
+								<?php if ( null !== $rem_seats ) : ?>
+									<?php if ( (int) $rem_seats > 0 ) : ?>
+										<span class="cgt-cal-seats-pill">
+											<?php
+											printf(
+												/* translators: %d: remaining seats */
+												esc_html__( '%d place(s) restante(s)', 'cgt-wp-calendar' ),
+												(int) $rem_seats
+											);
+											?>
+										</span>
+									<?php elseif ( $waitlist && ! empty( $registration['is_open'] ) ) : ?>
+										<span class="cgt-cal-seats-pill is-waitlist">
+											<?php esc_html_e( 'Complet — Liste d\'attente ouverte', 'cgt-wp-calendar' ); ?>
+										</span>
 									<?php endif; ?>
-								</div>
-							<?php endif; ?>
+								<?php endif; ?>
+							</div>
 						</div>
 					<?php endif; ?>
 				</div>

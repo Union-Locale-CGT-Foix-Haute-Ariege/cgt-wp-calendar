@@ -2,7 +2,7 @@
 /**
  * Désinstallation propre de l'extension cgt-wp-calendar.
  *
- * Par défaut, toutes les données syndicales (évènements, inscriptions, terminaux Push)
+ * Par défaut, toutes les données syndicales (évènements, terminaux Push, réglages)
  * sont strictement conservées en base. La suppression complète n'intervient que si
  * l'option explicite « delete_data_on_uninstall » est activée dans les réglages.
  *
@@ -40,7 +40,6 @@ global $wpdb;
 // 1. Suppression des tables personnalisées.
 $cgt_cal_tables = array(
 	$wpdb->prefix . 'cgt_cal_index',
-	$wpdb->prefix . 'cgt_cal_registrations',
 	$wpdb->prefix . 'cgt_cal_push_devices',
 	$wpdb->prefix . 'cgt_cal_push_logs',
 );

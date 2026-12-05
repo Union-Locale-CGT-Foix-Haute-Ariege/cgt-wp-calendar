@@ -993,8 +993,8 @@
 	text-align: center;
 }
 
-/* Formulaire d'inscription intégré */
-.cgt-cal-reg-internal__head {
+/* Bloc d'inscription (pont cgt-wp-sondages ou lien externe) */
+.cgt-cal-reg-cta-wrap {
 	display: flex;
 	flex-direction: column;
 	gap: 0.5rem;
@@ -1007,86 +1007,15 @@
 	color: var(--text-muted, #4a5568);
 }
 
+.cgt-cal-seats-pill.is-waitlist {
+	color: #b45309;
+}
+
 .cgt-cal-reg-closed {
 	display: inline-block;
 	font-weight: 700;
 	font-size: 0.875rem;
 	color: var(--text-muted, #4a5568);
-}
-
-.cgt-cal-reg-form {
-	margin-top: 1rem;
-	padding-top: 1rem;
-	border-top: 1px solid var(--border-card, #cbd5e1);
-}
-
-.cgt-cal-reg-form__grid {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 0.75rem;
-}
-
-.cgt-cal-field {
-	margin: 0;
-}
-
-.cgt-cal-field--full {
-	grid-column: 1 / -1;
-}
-
-.cgt-cal-field label {
-	display: flex;
-	flex-direction: column;
-	gap: 0.3rem;
-	font-size: 0.82rem;
-	font-weight: 700;
-	color: var(--text-main, #1a1a1a);
-}
-
-.cgt-cal-field input,
-.cgt-cal-field textarea {
-	width: 100%;
-	padding: 0.5rem 0.65rem;
-	border: 1px solid var(--border-card, #cbd5e1);
-	border-radius: var(--radius-btn, 8px);
-	background: #ffffff;
-	font-family: inherit;
-	font-size: 0.9rem;
-	color: var(--text-main, #1a1a1a);
-}
-
-.cgt-cal-reg-form__actions {
-	margin-top: 0.85rem;
-}
-
-.cgt-cal-reg-feedback {
-	margin-top: 0.75rem;
-	font-size: 0.875rem;
-	font-weight: 600;
-}
-
-.cgt-cal-reg-feedback.is-success {
-	color: #0a7d2b;
-	background: #ecfdf5;
-	border: 1px solid #a7f3d0;
-	padding: 0.6rem 0.85rem;
-	border-radius: 8px;
-}
-
-.cgt-cal-reg-feedback.is-error {
-	color: #b91c1c;
-	background: #fef2f2;
-	border: 1px solid #fecaca;
-	padding: 0.6rem 0.85rem;
-	border-radius: 8px;
-}
-
-.cgt-cal-hp {
-	position: absolute;
-	left: -9999px;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
 }
 
 /* Page unitaire single-event.php */
@@ -1132,8 +1061,7 @@
 	}
 
 	.cgt-cal-upcoming-grid,
-	.cgt-cal-app[data-view="list"] .cgt-cal-month-col__cards,
-	.cgt-cal-reg-form__grid {
+	.cgt-cal-app[data-view="list"] .cgt-cal-month-col__cards {
 		grid-template-columns: 1fr;
 	}
 
